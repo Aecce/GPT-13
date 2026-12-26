@@ -12,6 +12,7 @@
 		0497BDEE5738F5B315729657 /* GPTDownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7BC87E0161E3BEAE4CE8BE0 /* GPTDownloadStore.swift */; };
 		57DF80C54A9742E4941B1391 /* GPTTextPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8524D19869474CB9890A72 /* GPTTextPreview.swift */; };
 		ABE179338AB04600AAA5F007 /* GPTMarkdownPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C147213AB444B8ABCCC5D34 /* GPTMarkdownPreview.swift */; };
+		CD90F405724340309EDDC311 /* GPTHTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 502C9388DA3A4804AA7F1C05 /* GPTHTMLPreview.swift */; };
 		07352FF134ACE5A10D830F6F /* SharePromptRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87F32820A7936C932F8421D3 /* SharePromptRequest.swift */; };
 		093A9882F5999196EBD76FFF /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = BB97BFEACC37726B6EE473CF /* main.m */; };
 		0A49A8F01C929875FB45BB57 /* GPTDownloadsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D52205B200EC69B61D0B2BCC /* GPTDownloadsViewController.swift */; };
@@ -220,6 +221,7 @@
 		F7BC87E0161E3BEAE4CE8BE0 /* GPTDownloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPTDownloadStore.swift; sourceTree = "<group>"; };
 		6B8524D19869474CB9890A72 /* GPTTextPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPTTextPreview.swift; sourceTree = "<group>"; };
 		2C147213AB444B8ABCCC5D34 /* GPTMarkdownPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPTMarkdownPreview.swift; sourceTree = "<group>"; };
+		502C9388DA3A4804AA7F1C05 /* GPTHTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPTHTMLPreview.swift; sourceTree = "<group>"; };
 		F8C07A6E4C0033F74AF0CCB6 /* AllowOrDeny.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllowOrDeny.swift; sourceTree = "<group>"; };
 		FB62B06641F662D299C4AF6C /* GeckoRuntimeBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = GeckoRuntimeBridge.mm; sourceTree = "<group>"; };
 		FD57954371D3C54D659D7271 /* ReynardGPT.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ReynardGPT.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -526,6 +528,7 @@
 				F7BC87E0161E3BEAE4CE8BE0 /* GPTDownloadStore.swift */,
 				6B8524D19869474CB9890A72 /* GPTTextPreview.swift */,
 				2C147213AB444B8ABCCC5D34 /* GPTMarkdownPreview.swift */,
+				502C9388DA3A4804AA7F1C05 /* GPTHTMLPreview.swift */,
 				28E05108A3F2212B1EC2F6A1 /* GPTNavigationPolicy.swift */,
 				4EF139E41D2207738AE1DB9E /* GPTUserAgentPolicy.swift */,
 				D2CEE874080603316A85C30B /* GPTWebsiteDataCleaner.swift */,
@@ -782,6 +785,7 @@
 				0497BDEE5738F5B315729657 /* GPTDownloadStore.swift in Sources */,
 				57DF80C54A9742E4941B1391 /* GPTTextPreview.swift in Sources */,
 				ABE179338AB04600AAA5F007 /* GPTMarkdownPreview.swift in Sources */,
+				CD90F405724340309EDDC311 /* GPTHTMLPreview.swift in Sources */,
 				0A49A8F01C929875FB45BB57 /* GPTDownloadsViewController.swift in Sources */,
 				91D439AF1BD4467295F45206 /* GPTTextViewController.swift in Sources */,
 				55845E21B63AFB3A2CC1CBD0 /* GPTFilePicker.swift in Sources */,
