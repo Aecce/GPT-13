@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 struct GPTTextPreview {
     static let limit = 64 * 1024
@@ -40,10 +44,13 @@ struct GPTTextPreview {
         defer { try? handle.close() }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { throw invalid }
-        let count = Int(min(info.st_size, Int64(limit)))
+        // off_t can import as Int on Linux and Int64 on Darwin.
+        let size = Int64(info.st_size)
+        guard size >= 0 else { throw invalid }
+        let count = Int(min(size, Int64(limit)))
         let bytes = try handle.read(upToCount: count) ?? Data()
         guard bytes.count == count, !bytes.contains(0) else { throw invalid }
-        let truncated = info.st_size > Int64(limit)
+        let truncated = size > Int64(limit)
         if let text = String(data: bytes, encoding: .utf8) {
             return GPTTextPreview(text: text, truncated: truncated, url: url)
         }
