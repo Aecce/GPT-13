@@ -4,8 +4,8 @@ cd "${1:-.}"
 printf 'Source root: %s\n' "$PWD"
 core=browser/ReynardGPT/Core
 nav=("$core/GPTNavigationPolicy.swift" "$core/GPTUserAgentPolicy.swift" tests/ReynardGPTNavigationPolicyTests.swift)
-model="$core/GPTTextPreview.swift"
-preview=("$model" tests/GPTTextPreviewTests.swift)
+model=("$core/GPTTextPreview.swift" "$core/GPTMarkdownPreview.swift")
+preview=("${model[@]}" tests/GPTTextPreviewTests.swift)
 viewer=browser/ReynardGPT/App/GPTTextViewController.swift
 for f in "${nav[@]}" "${preview[@]}" "$viewer"; do
     if [[ ! -f "$f" || ! -s "$f" || ! -r "$f" ]]; then
@@ -33,5 +33,5 @@ run "${host[@]}" "${nav[@]}" -o "$tmp/navigation"
 run "$tmp/navigation"
 run "${host[@]}" "${preview[@]}" -o "$tmp/preview"
 run "$tmp/preview"
-run xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 -sdk "$ios" "$model" "$viewer"
+run xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios15.0 -sdk "$ios" "${model[@]}" "$viewer"
 echo "Both macOS test executables passed. UIKit typecheck only. No app built."
