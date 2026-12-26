@@ -59,6 +59,13 @@ final class GPTBrowserViewController: UIViewController {
         action: #selector(goBack)
     )
 
+    private lazy var homeItem = UIBarButtonItem(
+        title: "Codex 首页",
+        style: .plain,
+        target: self,
+        action: #selector(showCodexHome)
+    )
+
     private lazy var downloadsItem = UIBarButtonItem(
         image: UIImage(systemName: "arrow.down.circle"),
         style: .plain,
@@ -211,7 +218,10 @@ final class GPTBrowserViewController: UIViewController {
             target: self,
             action: #selector(showSettings)
         )
-        toolbar.items = [backItem, flexible, reload, flexible, downloadsItem, flexible, settings]
+        homeItem.accessibilityIdentifier = "codex.home"
+        downloadsItem.accessibilityIdentifier = "codex.downloads"
+        downloadsItem.accessibilityHint = "查看下载，点按已完成的文本或代码可试阅"
+        toolbar.items = [backItem, flexible, homeItem, flexible, reload, flexible, downloadsItem, flexible, settings]
     }
 
     private func configureSession() {
@@ -233,6 +243,13 @@ final class GPTBrowserViewController: UIViewController {
 
     @objc private func goBack() {
         session.goBack()
+    }
+
+    @objc private func showCodexHome() {
+        guard homeItem.isEnabled, !GPTNavigationPolicy.isCodexHome(currentURL) else { return }
+        homeItem.isEnabled = false
+        updateUserAgent(for: GPTNavigationPolicy.homeURL)
+        session.load(GPTNavigationPolicy.homeURL.absoluteString)
     }
 
     @objc private func reloadPage() {
@@ -431,6 +448,7 @@ extension GPTBrowserViewController: ProgressDelegate {
     }
 
     func onPageStop(session: GeckoSession, success: Bool) {
+        homeItem.isEnabled = true
         progressView.setProgress(1, animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             self?.progressView.isHidden = true

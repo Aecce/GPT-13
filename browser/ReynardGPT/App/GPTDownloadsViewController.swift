@@ -80,6 +80,8 @@ final class GPTDownloadsViewController: UITableViewController {
             cell.selectionStyle = .none
         case .completed:
             cell.detailTextLabel?.text = "\(byteCount(item.downloadedBytes)) · \(dateText(item.addedAt))"
+            let canPreview = item.fileURL.map(GPTTextPreview.supports) ?? false
+            cell.detailTextLabel?.text?.append(canPreview ? " · 预览" : " · 分享")
             cell.accessoryType = .disclosureIndicator
         }
         return cell
@@ -87,9 +89,16 @@ final class GPTDownloadsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard navigationController?.topViewController === self, presentedViewController == nil,
+              items.indices.contains(indexPath.row) else { return }
         let item = items[indexPath.row]
-        guard item.state == .completed, let fileURL = item.fileURL else { return }
+        guard let fileURL = store.completedFile(for: item) else { return }
+        if GPTTextPreview.supports(fileURL) {
+            navigationController?.pushViewController(GPTTextViewController(file: fileURL), animated: true)
+            return
+        }
 
+        // No automatic PDF/image decoding without a proven rendering budget.
         let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
         if let popover = activity.popoverPresentationController {
             popover.sourceView = tableView
