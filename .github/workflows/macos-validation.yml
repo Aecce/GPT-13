@@ -1,0 +1,25 @@
+name: Swift tests and iOS 15 typecheck
+'on':
+  push:
+    branches: [validation/ios15]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  swift:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+          sparse-checkout: |
+            browser/ReynardGPT/Core
+            browser/ReynardGPT/App
+            tests
+            tools/tests
+      - name: Run host tests and typecheck viewer only
+        run: bash tools/tests/validate-macos.sh .
