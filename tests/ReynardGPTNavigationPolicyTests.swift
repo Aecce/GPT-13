@@ -44,6 +44,22 @@ private func context(
 private enum NavigationPolicyTestRunner {
     static func main() {
         let policy = GPTNavigationPolicy()
+        let home = GPTNavigationPolicy.homeURL
+        if home.absoluteString != "https://chatgpt.com/codex/" {
+            failures.append("Unexpected Codex startup URL")
+        }
+        expect("Codex home", policy.decision(for: home, context: context()), .allowInApp)
+        for (address, expected) in [
+            ("https://chatgpt.com/codex/", true),
+            ("https://chatgpt.com/codex", true),
+            ("https://chatgpt.com/codex/tasks/example", false),
+            ("https://chatgpt.com/codex/?example=1", false),
+            ("https://example.com/codex/", false)
+        ] {
+            if GPTNavigationPolicy.isCodexHome(URL(string: address)!) != expected {
+                failures.append("Incorrect home detection: " + address)
+            }
+        }
         let userAgentPolicy = GPTUserAgentPolicy()
 
 expect(
