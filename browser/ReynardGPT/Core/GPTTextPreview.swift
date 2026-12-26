@@ -10,6 +10,18 @@ struct GPTTextPreview {
     ]
     let text: String
     let truncated: Bool
+    let markdown: GPTMarkdownPreview?
+
+    private init(text: String, truncated: Bool, url: URL) {
+        self.text = text
+        self.truncated = truncated
+        // Parse only complete, small Markdown downloads on the existing reader queue.
+        if !truncated, ["md", "markdown"].contains(url.pathExtension.lowercased()) {
+            markdown = GPTMarkdownPreview(text)
+        } else {
+            markdown = nil
+        }
+    }
 
     static func supports(_ url: URL) -> Bool {
         url.isFileURL && extensions.contains(url.pathExtension.lowercased())
@@ -33,7 +45,7 @@ struct GPTTextPreview {
         guard bytes.count == count, !bytes.contains(0) else { throw invalid }
         let truncated = info.st_size > Int64(limit)
         if let text = String(data: bytes, encoding: .utf8) {
-            return GPTTextPreview(text: text, truncated: truncated)
+            return GPTTextPreview(text: text, truncated: truncated, url: url)
         }
         // Trim only an incomplete final scalar. Never hide invalid interior bytes.
         guard truncated else { throw invalid }
@@ -50,9 +62,39 @@ struct GPTTextPreview {
                 }
             }
             if let text = String(data: bytes.dropLast(n), encoding: .utf8) {
-                return GPTTextPreview(text: text, truncated: true)
+                return GPTTextPreview(text: text, truncated: true, url: url)
             }
         }
         throw invalid
+    }
+}
+
+// Main-thread state shared by the viewer and its lifecycle tests.
+struct GPTPreviewSession {
+    private(set) var request: UUID?
+    private(set) var content: GPTTextPreview?
+    private(set) var showsMarkdown = false
+
+    mutating func begin() {
+        clear()
+        request = UUID()
+    }
+
+    mutating func accept(_ result: GPTTextPreview, for token: UUID) -> Bool {
+        guard token == request, content == nil else { return false }
+        content = result
+        showsMarkdown = result.markdown != nil
+        return true
+    }
+
+    mutating func toggleSource() {
+        guard content?.markdown != nil else { return }
+        showsMarkdown.toggle()
+    }
+
+    mutating func clear() {
+        request = nil
+        content = nil
+        showsMarkdown = false
     }
 }
