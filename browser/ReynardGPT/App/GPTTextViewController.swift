@@ -87,12 +87,17 @@ final class GPTTextViewController: UIViewController {
         guard let result = session.content else { return }
         let ext = file.pathExtension.lowercased()
         let kind: String
-        if session.showsMarkdown, let markdown = result.markdown {
-            kind = "Markdown · 链接与图片仅显示文字"
-            body.attributedText = styled(markdown)
+        if session.showsReading, let runs = result.readingRuns {
+            kind = result.html == nil ? "Markdown · 链接与图片仅显示文字" : "HTML 静态阅读 · 无交互"
+            body.attributedText = styled(runs)
         } else {
             switch ext {
-            case "htm", "html": kind = "HTML 源码 · 不执行脚本"
+            case "htm", "html":
+                switch result.html {
+                case .overBudget?: kind = "HTML 超出排版限制 · 仅源码"
+                case .unsupported?: kind = "HTML 含不支持的内容 · 仅源码"
+                default: kind = "HTML 源码 · 不执行脚本"
+                }
             case "md", "markdown": kind = result.markdown == nil ? "Markdown · 仅源码" : "Markdown 源码"
             default: kind = "UTF-8"
             }
@@ -102,8 +107,8 @@ final class GPTTextViewController: UIViewController {
                 .font: font, .foregroundColor: UIColor.label
             ])
         }
-        if result.markdown != nil {
-            let button = UIBarButtonItem(title: session.showsMarkdown ? "源码" : "阅读",
+        if result.readingRuns != nil {
+            let button = UIBarButtonItem(title: session.showsReading ? "源码" : "阅读",
                                          style: .plain, target: self, action: #selector(toggleSource))
             button.accessibilityIdentifier = "preview.toggleSource"
             navigationItem.rightBarButtonItem = button
@@ -123,7 +128,7 @@ final class GPTTextViewController: UIViewController {
     }
 
     // Construct attributes from a closed style set, never from file-supplied values.
-    private func styled(_ markdown: GPTMarkdownPreview) -> NSAttributedString {
+    private func styled(_ runs: [GPTMarkdownPreview.Run]) -> NSAttributedString {
         typealias Attributes = [NSAttributedString.Key: Any]
         let output = NSMutableAttributedString(string: "")
         let paragraph = NSMutableParagraphStyle()
@@ -131,7 +136,7 @@ final class GPTTextViewController: UIViewController {
         paragraph.lineBreakMode = .byWordWrapping
         let regular = UIFont.preferredFont(forTextStyle: .body)
         var cache: [GPTMarkdownPreview.Style: Attributes] = [:]
-        for run in markdown.runs {
+        for run in runs {
             if cache[run.style] == nil {
                 var attributes: Attributes = [
                     .font: regular, .foregroundColor: UIColor.label, .paragraphStyle: paragraph
