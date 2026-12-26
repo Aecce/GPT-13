@@ -66,6 +66,17 @@ enum GPTTextPreviewTests {
         let links = "[看](javascript:alert(1)) ![图](https://example.invalid/**raw**) [本地](file:///private/x)\n<script>alert(1)</script>"
         let inert = try readMarkdown(links)
         precondition(inert.markdown?.runs.map(\.text).joined() == links)
+        // ICU ranges are UTF-16. Check exact bytes across combining marks and a ZWJ emoji.
+        let mixed = "e\u{301}👩🏾‍💻"
+        let result = try readMarkdown(mixed + " **中文** " + mixed)
+        guard let styled = result.markdown else { preconditionFailure("Missing Unicode Markdown") }
+        let expected = mixed + " 中文 " + mixed
+        precondition(styled.runs.map(\.text).joined().utf8.elementsEqual(expected.utf8))
+        precondition(styled.runs.contains { $0.style == .strong && $0.text == "中文" })
+        let hostile = "![**外部**](data:text/html,<script>alert(1)</script>)\n<iframe src=\"file:///private/x\"></iframe>"
+        let literal = try readMarkdown(hostile)
+        precondition(literal.markdown?.runs.map(\.text).joined() == hostile)
+        precondition(literal.markdown?.runs.allSatisfy { $0.style == .body } == true)
         let odd = try readMarkdown("**unclosed\n`open\n[标签](bad")
         precondition(odd.markdown?.runs.map(\.text).joined() == odd.text)
         let fence = try readMarkdown("~~~\nnot closed")
