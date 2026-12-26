@@ -15,16 +15,20 @@ struct GPTTextPreview {
     let text: String
     let truncated: Bool
     let markdown: GPTMarkdownPreview?
+    let html: GPTHTMLPreview?
+
+    var readingRuns: [GPTMarkdownPreview.Run]? {
+        if case .reading(let runs)? = html { return runs }
+        return markdown?.runs
+    }
 
     private init(text: String, truncated: Bool, url: URL) {
         self.text = text
         self.truncated = truncated
-        // Parse only complete, small Markdown downloads on the existing reader queue.
-        if !truncated, ["md", "markdown"].contains(url.pathExtension.lowercased()) {
-            markdown = GPTMarkdownPreview(text)
-        } else {
-            markdown = nil
-        }
+        // Format complete local downloads only, on the existing serial reader.
+        let ext = url.pathExtension.lowercased()
+        markdown = !truncated && ["md", "markdown"].contains(ext) ? GPTMarkdownPreview(text) : nil
+        html = !truncated && ["html", "htm"].contains(ext) ? GPTHTMLPreview(text) : nil
     }
 
     static func supports(_ url: URL) -> Bool {
@@ -80,7 +84,7 @@ struct GPTTextPreview {
 struct GPTPreviewSession {
     private(set) var request: UUID?
     private(set) var content: GPTTextPreview?
-    private(set) var showsMarkdown = false
+    private(set) var showsReading = false
 
     mutating func begin() {
         clear()
@@ -90,18 +94,18 @@ struct GPTPreviewSession {
     mutating func accept(_ result: GPTTextPreview, for token: UUID) -> Bool {
         guard token == request, content == nil else { return false }
         content = result
-        showsMarkdown = result.markdown != nil
+        showsReading = result.readingRuns != nil
         return true
     }
 
     mutating func toggleSource() {
-        guard content?.markdown != nil else { return }
-        showsMarkdown.toggle()
+        guard content?.readingRuns != nil else { return }
+        showsReading.toggle()
     }
 
     mutating func clear() {
         request = nil
         content = nil
-        showsMarkdown = false
+        showsReading = false
     }
 }
