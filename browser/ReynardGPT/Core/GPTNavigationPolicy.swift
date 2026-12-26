@@ -21,7 +21,11 @@ struct GPTNavigationContext: Equatable {
 }
 
 struct GPTNavigationPolicy {
-    static let homeURL = URL(string: "https://chatgpt.com/")!
+    static let homeURL = URL(string: "https://chatgpt.com/codex/")!
+
+    static func isCodexHome(_ url: URL) -> Bool {
+        url == homeURL || url.absoluteString == String(homeURL.absoluteString.dropLast())
+    }
 
     private static let chatGPTHosts: Set<String> = [
         "chatgpt.com",

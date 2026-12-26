@@ -1,0 +1,58 @@
+import Foundation
+import Darwin
+
+struct GPTTextPreview {
+    static let limit = 64 * 1024
+    private static let extensions: Set<String> = [
+        "txt", "md", "markdown", "log", "csv", "tsv", "json", "jsx", "tsx", "ts", "js",
+        "html", "htm", "xml", "css", "yaml", "yml", "toml", "ini", "sql", "py", "swift",
+        "sh", "c", "h", "cpp", "java", "rs", "go", "rb", "kt", "diff", "patch"
+    ]
+    let text: String
+    let truncated: Bool
+
+    static func supports(_ url: URL) -> Bool {
+        url.isFileURL && extensions.contains(url.pathExtension.lowercased())
+    }
+
+    // Only called with a manifest-validated direct child of Documents/Downloads.
+    static func read(_ url: URL) throws -> GPTTextPreview {
+        let invalid = CocoaError(.fileReadCorruptFile)
+        guard supports(url) else { throw invalid }
+        let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw invalid }
+        defer { close(directory) }
+        let fd = openat(directory, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw invalid }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { throw invalid }
+        let count = Int(min(info.st_size, Int64(limit)))
+        let bytes = try handle.read(upToCount: count) ?? Data()
+        guard bytes.count == count, !bytes.contains(0) else { throw invalid }
+        let truncated = info.st_size > Int64(limit)
+        if let text = String(data: bytes, encoding: .utf8) {
+            return GPTTextPreview(text: text, truncated: truncated)
+        }
+        // Trim only an incomplete final scalar. Never hide invalid interior bytes.
+        guard truncated else { throw invalid }
+        for n in 1...3 {
+            let tail = bytes.suffix(n)
+            guard let lead = tail.first, (0xC2...0xF4).contains(lead) else { continue }
+            let width = lead < 0xE0 ? 2 : (lead < 0xF0 ? 3 : 4)
+            guard n < width, tail.dropFirst().allSatisfy({ $0 & 0xC0 == 0x80 }) else { throw invalid }
+            if n > 1 {
+                let second = tail[tail.startIndex + 1]
+                if (lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0)
+                    || (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90) {
+                    throw invalid
+                }
+            }
+            if let text = String(data: bytes.dropLast(n), encoding: .utf8) {
+                return GPTTextPreview(text: text, truncated: true)
+            }
+        }
+        throw invalid
+    }
+}

@@ -91,6 +91,17 @@ final class GPTDownloadStore {
         loadRecords()
     }
 
+    func completedFile(for item: GPTDownloadItem) -> URL? {
+        guard item.state == .completed, let url = item.fileURL, url.isFileURL,
+              let record = records.first(where: { $0.id == item.id }),
+              record.relativePath == url.lastPathComponent,
+              url == downloadsDirectory.appendingPathComponent(record.relativePath),
+              (try? downloadsDirectory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
+        return url
+    }
+
     func summary() -> GPTDownloadSummary {
         let activeItems = activeDownloads.values.map { download in
             GPTDownloadItem(
