@@ -2,6 +2,13 @@ name: Swift tests and iOS 15 typecheck
 'on':
   push:
     branches: [validation/ios15]
+    paths:
+      - browser/ReynardGPT/**
+      - browser/ReynardGPT.xcodeproj/**
+      - browser/project-reynardgpt.yml
+      - tests/**
+      - tools/tests/**
+      - .github/workflows/macos-validation.yml
   workflow_dispatch: {}
 permissions:
   contents: read
