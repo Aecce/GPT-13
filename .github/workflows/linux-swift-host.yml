@@ -9,6 +9,7 @@ name: Linux Swift host tests
       - browser/ReynardGPT/Core/GPTUserAgentPolicy.swift
       - browser/ReynardGPT/Core/GPTTextPreview.swift
       - browser/ReynardGPT/Core/GPTMarkdownPreview.swift
+      - browser/ReynardGPT/Core/GPTHTMLPreview.swift
       - tests/ReynardGPTNavigationPolicyTests.swift
       - tests/GPTTextPreviewTests.swift
 permissions:
