@@ -9,7 +9,7 @@ final class GPTTextViewController: UIViewController {
     private let file: URL
     private let status = UILabel()
     private let body = UITextView()
-    private var request: UUID?
+    private var session = GPTPreviewSession()
 
     init(file: URL) {
         self.file = file
@@ -51,8 +51,8 @@ final class GPTTextViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard request == nil else { return }
-        request = UUID()
+        guard session.request == nil else { return }
+        session.begin()
         status.text = "正在读取…"
         Self.pending = self
         Self.startNext()
@@ -61,7 +61,7 @@ final class GPTTextViewController: UIViewController {
     private static func startNext() {
         guard !reading, let viewer = pending else { return }
         pending = nil
-        guard let token = viewer.request else { return }
+        guard let token = viewer.session.request else { return }
         reading = true
         let url = viewer.file
         reader.async { [weak viewer] in
@@ -71,36 +71,91 @@ final class GPTTextViewController: UIViewController {
                     GPTTextViewController.reading = false
                     GPTTextViewController.startNext()
                 }
-                guard let viewer, viewer.request == token,
+                guard let viewer, viewer.session.request == token,
                       viewer.navigationController?.topViewController === viewer else { return }
                 guard let result else {
                     viewer.status.text = "文件不可用，或不是有效的 UTF-8 文本"
                     return
                 }
-                viewer.display(result)
+                guard viewer.session.accept(result, for: token) else { return }
+                viewer.display()
             }
         }
     }
 
-    private func display(_ result: GPTTextPreview) {
+    private func display() {
+        guard let result = session.content else { return }
         let ext = file.pathExtension.lowercased()
-        let markdown = ["md", "markdown"].contains(ext)
-        let kind = markdown ? "Markdown 原文" : (["htm", "html"].contains(ext) ? "HTML 源码" : "UTF-8")
+        let kind: String
+        if session.showsMarkdown, let markdown = result.markdown {
+            kind = "Markdown · 链接与图片仅显示文字"
+            body.attributedText = styled(markdown)
+        } else {
+            switch ext {
+            case "htm", "html": kind = "HTML 源码 · 不执行脚本"
+            case "md", "markdown": kind = result.markdown == nil ? "Markdown · 仅源码" : "Markdown 源码"
+            default: kind = "UTF-8"
+            }
+            // Reset all styles on return from formatted text. Never import HTML.
+            let font = ext == "txt" ? UIFont.preferredFont(forTextStyle: .body) : codeFont
+            body.attributedText = NSAttributedString(string: result.text, attributes: [
+                .font: font, .foregroundColor: UIColor.label
+            ])
+        }
+        if result.markdown != nil {
+            let button = UIBarButtonItem(title: session.showsMarkdown ? "源码" : "阅读",
+                                         style: .plain, target: self, action: #selector(toggleSource))
+            button.accessibilityIdentifier = "preview.toggleSource"
+            navigationItem.rightBarButtonItem = button
+        }
         status.text = kind + (result.truncated ? " · 已截断，仅显示前 64 KiB 内的完整字符" : " · 只读")
         if result.text.isEmpty { status.text = "空文件" }
-        if markdown || ext == "txt" {
-            let style = NSMutableParagraphStyle()
-            style.lineSpacing = 4
-            style.lineBreakMode = .byWordWrapping
-            body.attributedText = NSAttributedString(string: result.text, attributes: [
-                .font: UIFont.preferredFont(forTextStyle: .body),
-                .foregroundColor: UIColor.label, .paragraphStyle: style
-            ])
-        } else {
-            body.font = UIFontMetrics.default.scaledFont(for: .monospacedSystemFont(ofSize: 14, weight: .regular))
-            body.text = result.text
-        }
         body.setContentOffset(.zero, animated: false)
+    }
+
+    @objc private func toggleSource() {
+        session.toggleSource()
+        display()
+    }
+
+    private var codeFont: UIFont {
+        UIFontMetrics.default.scaledFont(for: .monospacedSystemFont(ofSize: 14, weight: .regular))
+    }
+
+    // Construct attributes from a closed style set, never from file-supplied values.
+    private func styled(_ markdown: GPTMarkdownPreview) -> NSAttributedString {
+        typealias Attributes = [NSAttributedString.Key: Any]
+        let output = NSMutableAttributedString(string: "")
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4
+        paragraph.lineBreakMode = .byWordWrapping
+        let regular = UIFont.preferredFont(forTextStyle: .body)
+        var cache: [GPTMarkdownPreview.Style: Attributes] = [:]
+        for run in markdown.runs {
+            if cache[run.style] == nil {
+                var attributes: Attributes = [
+                    .font: regular, .foregroundColor: UIColor.label, .paragraphStyle: paragraph
+                ]
+                switch run.style {
+                case .heading(let level):
+                    let size: UIFont.TextStyle = level == 1 ? .title1 : (level == 2 ? .title2 : .headline)
+                    attributes[.font] = UIFont.preferredFont(forTextStyle: size)
+                case .strong:
+                    attributes[.font] = UIFont.preferredFont(forTextStyle: .headline)
+                case .quote:
+                    attributes[.foregroundColor] = UIColor.secondaryLabel
+                case .code, .inlineCode:
+                    attributes[.font] = codeFont
+                    attributes[.backgroundColor] = UIColor.secondarySystemBackground
+                    attributes.removeValue(forKey: .paragraphStyle)
+                case .body:
+                    break
+                }
+                cache[run.style] = attributes
+            }
+            output.append(NSAttributedString(string: run.text, attributes: cache[run.style]))
+        }
+        return output
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -116,7 +171,8 @@ final class GPTTextViewController: UIViewController {
 
     private func clear() {
         if Self.pending === self { Self.pending = nil }
-        request = nil
+        session.clear()
+        navigationItem.rightBarButtonItem = nil
         body.attributedText = nil
         status.text = nil
     }
