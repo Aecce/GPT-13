@@ -4,7 +4,7 @@ cd "${1:-.}"
 printf 'Source root: %s\n' "$PWD"
 core=browser/ReynardGPT/Core
 nav=("$core/GPTNavigationPolicy.swift" "$core/GPTUserAgentPolicy.swift" tests/ReynardGPTNavigationPolicyTests.swift)
-model=("$core/GPTTextPreview.swift" "$core/GPTMarkdownPreview.swift")
+model=("$core/GPTTextPreview.swift" "$core/GPTMarkdownPreview.swift" "$core/GPTHTMLPreview.swift")
 preview=("${model[@]}" tests/GPTTextPreviewTests.swift)
 viewer=browser/ReynardGPT/App/GPTTextViewController.swift
 for f in "${nav[@]}" "${preview[@]}" "$viewer"; do
