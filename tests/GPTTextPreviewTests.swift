@@ -1,4 +1,4 @@
-// macOS: xcrun swiftc browser/ReynardGPT/Core/GPTTextPreview.swift browser/ReynardGPT/Core/GPTMarkdownPreview.swift tests/GPTTextPreviewTests.swift -o /tmp/test-preview && /tmp/test-preview
+// macOS: xcrun swiftc browser/ReynardGPT/Core/GPTTextPreview.swift browser/ReynardGPT/Core/GPTMarkdownPreview.swift browser/ReynardGPT/Core/GPTHTMLPreview.swift tests/GPTTextPreviewTests.swift -o /tmp/test-preview && /tmp/test-preview
 import Foundation
 
 @main
@@ -19,7 +19,7 @@ enum GPTTextPreviewTests {
         precondition(empty.text.isEmpty && !empty.truncated)
         let literal = "<script>alert(1)</script>"
         let html = try read(Data(literal.utf8))
-        precondition(html.text == literal && html.markdown == nil)
+        precondition(html.text == literal && html.readingRuns == nil)
         let full = try read(Data(repeating: 65, count: limit))
         precondition(full.text.utf8.count == limit && !full.truncated)
         let extra = try read(Data(repeating: 65, count: limit + 1))
@@ -43,6 +43,7 @@ enum GPTTextPreviewTests {
         precondition(!GPTTextPreview.supports(URL(string: "https://example.org/x.txt")!))
         precondition(!GPTTextPreview.supports(dir.appendingPathComponent("test.pdf")))
         try testMarkdown(in: dir)
+        try testHTML(in: dir)
         print("GPTTextPreview tests passed")
     }
 
@@ -103,13 +104,13 @@ enum GPTTextPreviewTests {
         let current = session.request!
         precondition(!session.accept(fits, for: stale))
         precondition(session.accept(rendered, for: current))
-        precondition(session.showsMarkdown)
+        precondition(session.showsReading)
         session.toggleSource()
-        precondition(!session.showsMarkdown && session.content?.text == sample)
+        precondition(!session.showsReading && session.content?.text == sample)
         session.toggleSource()
-        precondition(session.showsMarkdown)
+        precondition(session.showsReading)
         session.clear()
-        precondition(session.content == nil && session.request == nil && !session.showsMarkdown)
+        precondition(session.content == nil && session.request == nil && !session.showsReading)
         precondition(!session.accept(rendered, for: current))
         for _ in 0..<1_000 {
             session.begin()
@@ -118,5 +119,87 @@ enum GPTTextPreviewTests {
             precondition(!session.accept(fits, for: reading))
         }
         print("Markdown and preview lifecycle tests passed")
+    }
+
+    private static func testHTML(in directory: URL) throws {
+        let url = directory.appendingPathComponent("静态文档 👩🏾‍💻.HtMl")
+        func readHTML(_ source: String, at target: URL? = nil) throws -> GPTTextPreview {
+            let file = target ?? url
+            try Data(source.utf8).write(to: file)
+            return try GPTTextPreview.read(file)
+        }
+        let document = """
+        <!doctype html><html><head><meta charset="UTF-8"></head><body>
+        <H1>报告 &amp; &#x1F33F;</H1>
+        <p>青 <strong>柠</strong> 和 <code>&lt;tag&gt;</code><br>第二行</p>
+        <ul><li>甲</li><li>乙</li></ul><ol><li>one</li><li>two</li></ol>
+        <blockquote>引用</blockquote><pre><code>  a &lt; b
+          c &gt; d</code></pre></body></html>
+        """
+        let result = try readHTML(document)
+        guard let runs = result.readingRuns else { preconditionFailure("Missing static HTML") }
+        let expected = "报告 & 🌿\n青 柠 和 <tag>\n第二行\n• 甲\n• 乙\n1. one\n2. two\n引用\n  a < b\n  c > d\n"
+        precondition(runs.map(\.text).joined() == expected)
+        precondition(runs.contains { $0.style == .heading(1) && $0.text == "报告 & 🌿" })
+        precondition(runs.contains { $0.style == .code && $0.text.hasPrefix("  a") })
+        precondition(runs.contains { $0.style == .quote && $0.text == "引用" })
+        precondition(result.markdown == nil && result.text == document)
+        let fragment = "<p>&lt;script&gt;&amp;lt;&#39;&quot;&nbsp;&#20013; https://example.invalid</p>"
+        let short = try readHTML(fragment, at: directory.appendingPathComponent("fragment.htm"))
+        precondition(short.readingRuns?.map(\.text).joined() == "<script>&lt;'\"\u{a0}中 https://example.invalid\n")
+        let mixed = String(repeating: "e\u{301}你好👩🏾‍💻", count: 80)
+        let unicode = try readHTML("<p>\(mixed)</p>")
+        guard let text = unicode.readingRuns?.map(\.text).joined() else { preconditionFailure() }
+        precondition(text.utf8.elementsEqual((mixed + "\n").utf8))
+
+        for attack in [
+            "<script>alert(1)</script>", "<STYLE>@import 'x'</STYLE>", "<p onclick='x'>a</p>",
+            "<img src=\"data:text/html,hi\">", "<a href='file:///private/x'>x</a>",
+            "<a href='javascript:void(0)'>x</a>", "<svg onload='x'/>", "<iframe src='https://example.invalid'>",
+            "<meta http-equiv='refresh' content='0'>", "<!-- <p> -->", "<p><b>bad</p></b>",
+            "<p>open", "<li>orphan</li>", "<p><div>x</div></p>", "<p>broken<", "<p>&#0;</p>",
+            "<p>&#xD800;</p>", "<p>&#x110000;</p>", "<p>&#x202e;</p>", "<p>&unknown;</p>", "<p>&</p>"
+        ] {
+            let source = "<p>visible prefix</p>" + attack
+            let rejected = try readHTML(source)
+            guard case .unsupported? = rejected.html else { preconditionFailure("Unsupported input accepted") }
+            precondition(rejected.readingRuns == nil && rejected.text == source)
+        }
+        for large in [
+            String(repeating: "<div>", count: 13) + "x" + String(repeating: "</div>", count: 13),
+            String(repeating: "<p>a</p>", count: 257),
+            "<pre>" + String(repeating: "🌿", count: 513) + "</pre>",
+            "<pre>" + String(repeating: "\n", count: 512) + "x</pre>",
+            "<p>" + String(repeating: " ", count: 32 * 1024) + "</p>"
+        ] {
+            let largeFile = try readHTML(large)
+            guard case .overBudget? = largeFile.html else { preconditionFailure("Missing budget fallback") }
+            precondition(largeFile.text == large && !largeFile.truncated && largeFile.readingRuns == nil)
+        }
+        let atCap = "<p>x</p>" + String(repeating: " ", count: GPTTextPreview.limit - 8)
+        let capped = try readHTML(atCap + "<script>hidden</script>")
+        precondition(capped.text == atCap && capped.truncated && capped.readingRuns == nil)
+        let plain = try readHTML(document, at: directory.appendingPathComponent("report.html.txt"))
+        precondition(plain.readingRuns == nil && plain.text == document)
+        precondition(!GPTTextPreview.supports(URL(string: "https://example.invalid/report.html")!))
+        let symlink = directory.appendingPathComponent("linked.html")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: url)
+        precondition((try? GPTTextPreview.read(symlink)) == nil)
+        var session = GPTPreviewSession()
+        session.begin()
+        let token = session.request!
+        precondition(session.accept(result, for: token) && session.showsReading)
+        session.toggleSource()
+        precondition(session.content?.text == document && !session.showsReading)
+        session.clear()
+        session.begin()
+        let next = session.request!
+        precondition(!session.accept(result, for: token))
+        precondition(session.accept(capped, for: next))
+        session.toggleSource()
+        precondition(!session.showsReading)
+        session.clear()
+        precondition(session.content == nil && !session.accept(result, for: next))
+        print("Static HTML, inert source fallback and lifecycle tests passed")
     }
 }
