@@ -52,27 +52,29 @@ if [[ -n "$(git -C "$SUBMODULE_PATH" status --porcelain)" ]]; then
 	exit 1
 fi
 
-setopt null_glob
-patch_files=("$PATCH_DIR"/**/*.patch)
+# Reuse only the offline patch preparation and source-tree checks. The two
+# GeckoEditableSupport headers in the patch set have inconsistent path prefixes.
+exec python3 -I -B - <<'PY'
+from pathlib import Path
+import sys
+import tempfile
 
-if (( ${#patch_files[@]} == 0 )); then
-	echo "No patch files found in $PATCH_DIR."
-	exit 0
-fi
+root = Path.cwd()
+sys.path.insert(0, str(root / "tools/gecko_ci"))
+import driver
+from download_source import apply_local
 
-echo "Applying patches to $SUBMODULE_PATH..."
-for patch_file in $patch_files; do
-	rel_path="${patch_file#$PATCH_DIR/}"
-	echo "Applying $rel_path..."
-
-	if ! git -C "$SUBMODULE_PATH" apply --3way --whitespace=nowarn "$patch_file"; then
-		echo "Failed to apply $rel_path."
-		echo "Resolve conflicts in $SUBMODULE_PATH, then press Enter to continue or type q to stop."
-		read -r response
-		if [[ "$response" == "q" || "$response" == "Q" ]]; then
-			exit 1
-		fi
-	fi
-done
-
-echo "Finished applying patches."
+ff = root / "engine/firefox"
+driver.require(ff.resolve() == ff and (ff / ".git").exists(),
+               "Expected a local Firefox submodule checkout")
+driver.require(driver.read("git", "ls-tree", "HEAD", "engine/firefox").split()[:3]
+               == ["160000", "commit", driver.REV]
+               and (root / "engine/release.txt").read_text().strip() == driver.TAG,
+               "Unexpected Firefox tag or gitlink")
+driver.require(driver.read("git", "rev-parse", "HEAD:patches") == driver.LOCK["patches"]
+               and not driver.read("git", "status", "--porcelain", "--untracked-files=all",
+                                   "--", "patches"),
+               "Use the reviewed patch set")
+with tempfile.TemporaryDirectory(prefix="reynard-patches-") as tmp:
+    apply_local(ff, Path(tmp).resolve())
+PY
