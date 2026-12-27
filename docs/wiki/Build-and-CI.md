@@ -127,3 +127,14 @@ tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256
 证明记录 `applicationValidated=false` 和 `enginePayloadRetained=false`。旧作业没有可供另一台机器链接的引擎文件。XUL 含桌面搜索路径 `@executable_path/../Frameworks/ChannelPrefs.framework`，该路径已排除在依赖解析之外，并继续阻断发布。
 
 后续[同机验证方案](../../tools/gecko_ci/INTEL-FULL.zh-CN.md)需独立授权。先在 270 分钟内完成引擎准备与编译，至第 280 分钟前完成引擎链接核验。原生阶段至少需余 17 分钟，执行上限 15 分钟。只有同一运行器产生的新证明及实际文件可用于检查 ReynardGPT、GeckoView 和 Helper。
+
+## 2026-12-27 后续：原生预览分页与实际回归
+
+公开验证提交 [`fb2245f`](https://github.com/Aecce/GPT-13/commit/fb2245f5e4db18945ba2833bbd6b8bd9e014a35f) 增加了有界源码分页、Unicode 字符完整性、紧凑横屏提示和空白末页说明。每页 512 行是按 24 字符单位估算的预算，并非 UIKit 实际行数或内存的硬上限。仍保留 64 KiB 下载文本和 32 KiB 格式化上限。
+
+- [Linux Swift 主机 CI](https://github.com/Aecce/GPT-13/actions/runs/52105845451/job/161117278738)：Swift 6.4.3 实际编译运行通过；Markdown、HTML、分页、Unicode 及预览生命周期断言通过。三组约 32 KiB Markdown 压力样例分别分为 4、17、3 页，主机读入及处理约 3.2、3.2、3.0 毫秒。
+- [Mac SDK 检查](https://github.com/Aecce/GPT-13/actions/runs/52105845465/job/161117279092)：Xcode 16.4、iPhoneOS 18.5 SDK，arm64 iOS 13.0 和 15.0 类型检查、主机测试与生成工程检查通过；Swift 5 语言模式仍有 Swift 6 迁移警告。**未完整链接 App。**
+- [离线验收](https://github.com/Aecce/GPT-13/actions/runs/52105845527/job/161117278804)：包括真实 LLVM 的 35 项门禁用例全部通过；不代表可安装包。
+- 独立 Linux Pango 模型中，65,537 排版行的全换行文本拆成单页最高 512 行；字号改变可产生更多实际行。紧凑横屏标签高度从 106 px 降至 53 px，末页原始 LF 保留且显示空白提示。以上是合成排版与主机测试，不是 Touch7 内存、帧率或 VoiceOver 实测。
+
+此前 [同机完整 App 链接 CI](https://github.com/Aecce/GPT-13/actions/runs/52100776581/job/161100993086) 前置检查成功，但 GitHub 托管 Mac 等待 15 分 01 秒后未获分配，未运行编译或生成日志。旧一次性请求未重跑。完整 Gecko 设备引擎链接已由先前作业证实，但完整 App 链接、运行时资源、真机安装、实际远控以及发布阻断项仍未通过。下一阶段应优先获得正常受支持的 Mac 构建资源；不将上述结果称为可发布应用。
