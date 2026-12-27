@@ -116,4 +116,4 @@ tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256
 
 ## 新版下载引擎验证
 
-[独立下载保护门禁](../../tools/gecko_ci/INTEL-DOWNLOAD-GUARD.zh-CN.md)将新下游修补与原始 314 个补丁分开锁定。[首次新树作业](https://github.com/Aecce/GPT-13/actions/runs/52065465327)只验证重新配置和 UIKit 设备对象编译，不复用旧树缓存。最新 Swift 文件交接流程尚未完整验收，因此源码验证通过也不代表可以安装或发布。
+[独立下载保护门禁](../../tools/gecko_ci/INTEL-DOWNLOAD-GUARD.zh-CN.md)将新下游修补与原始 314 个补丁分开锁定。[首次新树作业](https://github.com/Aecce/GPT-13/actions/runs/52065465327)已实际完成新树配置与 25 个 arm64 iOS 13 设备对象验证，不复用旧树缓存。[完整引擎链接门禁](../../tools/gecko_ci/INTEL-FULL.zh-CN.md)专门验证完整 XUL、运行库及依赖闭包；最新 Swift 文件交接流程尚未完整验收，因此源码验证通过也不代表可以安装或发布。
