@@ -8,7 +8,9 @@ final class GPTTextViewController: UIViewController {
     private static weak var pending: GPTTextViewController?
     private let file: URL
     private let fileID: GPTDownloadFileID
+    private static let statusHeightFraction: CGFloat = 0.4
     private let status = UILabel()
+    private let fullStatus = UILabel()
     private let body = UITextView()
     private var session = GPTPreviewSession()
     private var layout: GPTPreviewLayout?
@@ -31,6 +33,7 @@ final class GPTTextViewController: UIViewController {
         status.font = .preferredFont(forTextStyle: .footnote)
         status.adjustsFontForContentSizeCategory = true
         status.numberOfLines = 0
+        fullStatus.numberOfLines = 0
         status.textColor = .secondaryLabel
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
@@ -50,7 +53,7 @@ final class GPTTextViewController: UIViewController {
         let margins = view.layoutMarginsGuide
         NSLayoutConstraint.activate([
             // Keep room for selectable text in compact landscape with accessibility sizes.
-            status.heightAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: 0.4),
+            status.heightAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: Self.statusHeightFraction),
             stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
@@ -90,7 +93,7 @@ final class GPTTextViewController: UIViewController {
                     return
                 }
                 guard let result, let layout else {
-                    viewer.status.text = "文件不可用，或不是有效的 UTF-8 文本"
+                    viewer.showStatus("文件不可用，或不是有效的 UTF-8 文本")
                     return
                 }
                 guard viewer.session.accept(result, for: token) else { return }
@@ -152,9 +155,28 @@ final class GPTTextViewController: UIViewController {
             navigationItem.rightBarButtonItem = button
         }
         let notice = layout.notice(page: page, kind: kind, sourceOnly: sourceOnly, truncated: result.truncated)
-        status.text = notice.visible
-        status.accessibilityLabel = notice.spoken
+        showStatus(notice.visible, spoken: notice.spoken)
         body.setContentOffset(.zero, animated: false)
+    }
+
+    private func showStatus(_ text: String, spoken: String? = nil) {
+        fullStatus.text = text
+        status.text = text
+        status.accessibilityLabel = spoken ?? text
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let width = status.bounds.width
+        let limit = view.safeAreaLayoutGuide.layoutFrame.height * Self.statusHeightFraction
+        guard let full = fullStatus.text, width > 0, limit > 0 else { return }
+        // Measure the original offscreen so a shorter label never triggers a switch back.
+        fullStatus.font = status.font
+        let size = fullStatus.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        let visible = GPTPreviewLayout.displayNotice(full, landscape: view.bounds.width > view.bounds.height,
+                                                     fullHeight: size.height, limit: limit)
+        if status.text != visible { status.text = visible }
     }
 
     @objc private func previousPage() { showPage(page - 1) }
@@ -228,6 +250,7 @@ final class GPTTextViewController: UIViewController {
         layout = nil
         page = 0
         navigationItem.rightBarButtonItems = nil
+        fullStatus.text = nil
         status.accessibilityLabel = nil
         body.attributedText = nil
         status.text = nil
