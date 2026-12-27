@@ -1,0 +1,40 @@
+name: Fresh Intel Gecko download guard
+'on':
+  push:
+    branches: [validation/ios15]
+    paths: [.github/gecko-intel-download-guard-request.json]
+permissions:
+  contents: read
+concurrency:
+  group: gpt13-engine
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: >-
+      github.repository == 'Aecce/GPT-13' && github.event.repository.private == false &&
+      github.ref == 'refs/heads/validation/ios15' && !github.event.deleted &&
+      !github.event.created && !github.event.forced && github.run_attempt == 1
+    runs-on: macos-15-intel
+    timeout-minutes: 65
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: false
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the guarded Firefox tree and compile UIKit for iOS devices
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          set -euo pipefail
+          python="$RUNNER_TOOL_CACHE/Python/3.12.10/x64/bin/python3"
+          if [[ ! -x "$python" ]]; then
+            python="$(command -v python3.12 || true)"
+          fi
+          [[ -x "$python" ]] || { echo 'Need preinstalled Intel Python 3.12.10' >&2; exit 1; }
+          exec "$python" -B tools/gecko_ci/intel_download_guard.py
