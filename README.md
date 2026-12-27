@@ -9,6 +9,24 @@ usable on systems whose bundled WebKit is too old for the ChatGPT website.
 This project is **not affiliated with, endorsed by, or sponsored by OpenAI**.
 ChatGPT and OpenAI are trademarks of their respective owner.
 
+## About this fork
+
+[Aecce/GPT-13](https://github.com/Aecce/GPT-13) is an independent experimental
+fork of [JKleissJL/GPT-13](https://github.com/JKleissJL/GPT-13), based on
+upstream commit [fcf6960](https://github.com/JKleissJL/GPT-13/commit/fcf6960626515674e28122c4d25fdd7d188a9c5f).
+The upstream GPT-13 contributors created the focused ChatGPT client on top of
+Reynard Browser; credit for that foundation belongs to those projects.
+
+The `validation/ios15` branch develops a Codex-focused client for older iOS
+devices (especially iPod touch 7), including native bounded text/code,
+Markdown and static HTML previews, download ownership and recovery fixes,
+and independent build/compatibility checks. These are this fork's
+experimental changes, not upstream releases or an official OpenAI client.
+
+**Validation status:** Swift host suites and iOS 13/15 preview typechecks
+have passed in CI. Full Gecko/app linking, installation, device performance
+and real Codex remote control are not yet verified for this fork.
+
 ## Acknowledgements
 
 GPT-13 is a focused derivative of
@@ -21,8 +39,9 @@ third-party acknowledgements.
 
 ## Status
 
-GPT-13 is experimental software for iOS 13 and later. The current release is
-tested primarily on an iPhone 13 Pro running iOS 15.3.1 with TrollStore.
+The upstream GPT-13 project is experimental software for iOS 13 and later.
+Its release was tested primarily on an iPhone 13 Pro running iOS 15.3.1 with
+TrollStore; that is upstream testing, not device validation of this fork.
 
 It is a single-site client, not a general-purpose browser:
 
@@ -36,9 +55,10 @@ It is a single-site client, not a general-purpose browser:
 
 ## Installation
 
-Download `ReynardGPT-TrollStore.tipa` from the project's
-[Releases](https://github.com/JKleissJL/GPT-13/releases) page, transfer it to
-the iPhone, and install it with TrollStore.
+No verified installable package has been produced by this fork yet. For the
+original GPT-13 builds, see the **upstream**
+[Releases](https://github.com/JKleissJL/GPT-13/releases) page. Those packages
+do not contain this fork's changes.
 
 The first launch can take several seconds while Gecko creates its profile.
 This package is intended for TrollStore-capable devices. Do not install it
@@ -62,7 +82,7 @@ The project is developed on macOS with Xcode, Rust, `ldid`, `xcodegen`, and an
 Apple Silicon-compatible Gecko toolchain. Clone with submodules:
 
 ```bash
-git clone --recursive https://github.com/JKleissJL/GPT-13.git
+git clone --recursive --branch validation/ios15 https://github.com/Aecce/GPT-13.git
 cd GPT-13
 ```
 

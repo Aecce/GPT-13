@@ -8,6 +8,16 @@ GPT-13 is an unofficial project. It is not affiliated with, endorsed by, or
 sponsored by OpenAI. “OpenAI” and “ChatGPT” are trademarks of their respective
 owner and are used only to describe compatibility with the ChatGPT website.
 
+## Aecce/GPT-13 fork
+
+This repository forks [JKleissJL/GPT-13](https://github.com/JKleissJL/GPT-13)
+from upstream commit
+[fcf6960](https://github.com/JKleissJL/GPT-13/commit/fcf6960626515674e28122c4d25fdd7d188a9c5f).
+The `validation/ios15` branch adds experimental Codex-focused changes.
+Original GPT-13 and Reynard Browser authors retain credit for their
+respective upstream work. This fork preserves the upstream notices and
+applicable license terms; see both README files for the scope of changes.
+
 ## Reynard Browser
 
 This project is derived from [Reynard Browser](https://github.com/minh-ton/reynard-browser).

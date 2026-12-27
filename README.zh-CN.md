@@ -9,6 +9,20 @@
 本项目**不隶属于、未经 OpenAI 认可，也未获得其赞助**。ChatGPT 与 OpenAI 是其各自
 权利人的商标。
 
+## 关于本分支
+
+[Aecce/GPT-13](https://github.com/Aecce/GPT-13) 是
+[JKleissJL/GPT-13](https://github.com/JKleissJL/GPT-13) 的独立实验性 fork，
+起点为上游提交 [fcf6960](https://github.com/JKleissJL/GPT-13/commit/fcf6960626515674e28122c4d25fdd7d188a9c5f)。
+原 GPT-13 贡献者在 Reynard Browser 基础上开发了专用 ChatGPT 客户端，这些基础成果归功于上游项目。
+
+本仓库的 `validation/ios15` 分支针对旧款 iOS 设备（尤其 iPod touch 7）开发 Codex 用途，
+包括限制资源消耗的原生文本/代码、Markdown、静态 HTML 预览，下载文件归属与恢复机制修复，
+以及独立构建与兼容性检查。这些是本 fork 的实验性改动，不是上游发行版，也不是 OpenAI 官方客户端。
+
+**验证状态：** Swift 主机测试、iOS 13/15 原生预览类型检查已在 CI 通过；
+本 fork 尚未验证完整 Gecko/App 链接、安装、真机性能及真实 Codex 远控。
+
 ## 致谢
 
 GPT-13 是 [Reynard Browser](https://github.com/minh-ton/reynard-browser) 的聚焦派生项目。
@@ -18,8 +32,8 @@ Reynard Browser 提供了本项目所依赖的原始 iOS 应用结构与 Gecko �
 
 ## 状态
 
-GPT-13 是面向 iOS 13 及以上版本的实验性软件。当前版本主要在已安装 TrollStore 的
-iPhone 13 Pro（iOS 15.3.1）上测试。
+上游 GPT-13 是面向 iOS 13 及以上版本的实验性软件。其发行版主要在已安装 TrollStore 的
+iPhone 13 Pro（iOS 15.3.1）上测试；这属于上游测试，不代表本 fork 已完成真机验证。
 
 它是一个单站点客户端，而非完整网页浏览器：
 
@@ -32,8 +46,8 @@ iPhone 13 Pro（iOS 15.3.1）上测试。
 
 ## 安装
 
-从项目的 [Releases](https://github.com/JKleissJL/GPT-13/releases) 页面下载
-`ReynardGPT-TrollStore.tipa`，传输到 iPhone 后使用 TrollStore 安装。
+本 fork 尚未产出经过验证的安装包。原始 GPT-13 的软件包请见**上游**
+[Releases](https://github.com/JKleissJL/GPT-13/releases) 页面；上游安装包不包含本 fork 的改动。
 
 首次启动时，Gecko 创建配置文件可能需要数秒。该软件包仅适用于支持 TrollStore 的设备；
 请勿通过签名服务或分发证书安装。
@@ -51,7 +65,7 @@ iPhone 13 Pro（iOS 15.3.1）上测试。
 Gecko 工具链。克隆时包含子模块：
 
 ```bash
-git clone --recursive https://github.com/JKleissJL/GPT-13.git
+git clone --recursive --branch validation/ios15 https://github.com/Aecce/GPT-13.git
 cd GPT-13
 ```
 
