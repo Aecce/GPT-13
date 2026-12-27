@@ -6,7 +6,8 @@ cd "$(dirname "$0")/../.."
 core=browser/ReynardGPT/Core
 nav=("$core/GPTNavigationPolicy.swift" "$core/GPTUserAgentPolicy.swift" tests/ReynardGPTNavigationPolicyTests.swift)
 preview=("$core/GPTTextPreview.swift" "$core/GPTMarkdownPreview.swift" "$core/GPTHTMLPreview.swift" tests/GPTTextPreviewTests.swift)
-for source in "${nav[@]}" "${preview[@]}"; do
+download=("$core/GPTDownloadStore.swift" "$core/GPTTextPreview.swift" "$core/GPTMarkdownPreview.swift" "$core/GPTHTMLPreview.swift" tests/GPTDownloadStoreTests.swift)
+for source in "${nav[@]}" "${preview[@]}" "${download[@]}"; do
     [[ -f $source && -s $source && -r $source && ! -L $source ]] || {
         echo "Missing or invalid source: $source" >&2
         exit 66
@@ -27,4 +28,7 @@ echo 'Running navigation and user-agent policies'
 echo 'Running local text, UTF-8, Markdown, static HTML and lifecycle checks'
 "$compiler" "${flags[@]}" "${preview[@]}" -o "$tmp/preview"
 "$tmp/preview"
+echo 'Running download ownership and preview lifecycle checks'
+"$compiler" "${flags[@]}" "${download[@]}" -o "$tmp/download"
+"$tmp/download"
 echo 'Linux Swift host tests passed. UIKit, iOS and Gecko were not built or tested.'
