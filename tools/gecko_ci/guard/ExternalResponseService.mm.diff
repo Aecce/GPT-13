@@ -1,0 +1,330 @@
+diff --git a/widget/uikit/ExternalResponseService.mm b/widget/uikit/ExternalResponseService.mm
+index b005b279ef7b626f2833617574cd7bbbb4ee9781..643275f13265d2eaccdc1a58e6295409b3dbceaa 100644
+--- a/widget/uikit/ExternalResponseService.mm
++++ b/widget/uikit/ExternalResponseService.mm
+@@ -7,13 +7,22 @@
+
+ #include "ExternalResponseService.h"
+
++#include <fcntl.h>
++#include <stdlib.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <utility>
++
+ #include "js/Object.h"
+ #include "js/PropertyAndElement.h"
+ #include "js/RootingAPI.h"
+ #include "js/String.h"
+ #include "js/Value.h"
++#include "mozilla/Atomics.h"
+ #include "mozilla/StaticPtr.h"
+ #include "mozilla/TimeStamp.h"
++#include "mozilla/UniquePtrExtensions.h"
++#include "mozilla/ipc/FileDescriptor.h"
+ #include "mozilla/dom/BrowsingContext.h"
+ #include "mozilla/dom/CanonicalBrowsingContext.h"
+ #include "mozilla/dom/ScriptSettings.h"
+@@ -77,6 +86,19 @@ bool DefineOptionalInt64Property(JSContext* aCx, JS::HandleObject aObject,
+   return JS_DefineProperty(aCx, aObject, aName, value, JSPROP_ENUMERATE);
+ }
+
++// Admission and handoff checks only. The name can change immediately after
++// lstat, so no successful check authorizes destructive operations by path.
++bool MatchesCapturedResponse(int aFD, const char* aPath, uint64_t aBytes) {
++  struct stat held = {};
++  struct stat named = {};
++  return aFD >= 0 && fstat(aFD, &held) == 0 && S_ISREG(held.st_mode) &&
++         held.st_nlink == 1 && (held.st_mode & (S_IRWXG | S_IRWXO)) == 0 &&
++         held.st_size >= 0 && static_cast<uint64_t>(held.st_size) == aBytes &&
++         lstat(aPath, &named) == 0 && S_ISREG(named.st_mode) &&
++         named.st_nlink == 1 && named.st_dev == held.st_dev &&
++         named.st_ino == held.st_ino && named.st_size == held.st_size;
++}
++
+ class ExternalResponseListener final : public nsIStreamListener,
+                                        public nsIInterfaceRequestor,
+                                        public nsIChannelEventSink {
+@@ -102,8 +124,12 @@ class ExternalResponseListener final : public nsIStreamListener,
+  private:
+   ~ExternalResponseListener() = default;
+
++  enum class CaptureState { Ready, Pending, Writing, Ended };
++  enum class Outcome { Discard, Failed, Succeeded };
++
+   nsresult BeginCapturingResponseBody();
+-  void CleanupCapturedResponseBody();
++  bool HasCurrentCapture() const;
++  nsresult FinishCapture(Outcome aOutcome);
+   nsresult DispatchExternalResponse(nsIChannel* aChannel,
+                                     nsIGeckoViewEventCallback* aCallback);
+   nsresult DispatchProgress(nsIRequest* aRequest);
+@@ -111,10 +137,11 @@ class ExternalResponseListener final : public nsIStreamListener,
+
+   RefPtr<nsWindow> mWindow;
+   nsCOMPtr<nsIFile> mCapturedResponseFile;
++  UniqueFileHandle mCaptureHandle;
+   nsCOMPtr<nsIOutputStream> mCapturedResponseStream;
+   uint64_t mCapturedBytes = 0;
+   TimeStamp mLastProgressReport;
+-  bool mIsCapturingResponseBody = false;
++  CaptureState mState = CaptureState::Ready;
+ };
+
+ NS_IMPL_ISUPPORTS(ExternalResponseListener, nsIStreamListener,
+@@ -174,7 +201,7 @@ NS_IMETHODIMP ExternalResponseListener::OnStartRequest(nsIRequest* aRequest) {
+
+   rv = aRequest->Suspend();
+   if (NS_FAILED(rv)) {
+-    CleanupCapturedResponseBody();
++    FinishCapture(Outcome::Discard);
+     return rv;
+   }
+
+@@ -182,64 +209,62 @@ NS_IMETHODIMP ExternalResponseListener::OnStartRequest(nsIRequest* aRequest) {
+       new ExternalResponseDecisionCallback(this, aRequest,
+                                            DecisionType::Initial);
+   rv = DispatchExternalResponse(channel, callback);
+-  if (NS_FAILED(rv)) {
+-    CleanupCapturedResponseBody();
++  if (NS_FAILED(rv) && mState != CaptureState::Ended) {
++    // A synchronous embedder callback may already have balanced Suspend().
++    const bool pending = mState == CaptureState::Pending;
++    FinishCapture(pending ? Outcome::Discard : Outcome::Failed);
+     aRequest->Cancel(rv);
+-    aRequest->Resume();
++    if (pending) {
++      aRequest->Resume();
++    }
+   }
+   return rv;
+ }
+
+ NS_IMETHODIMP ExternalResponseListener::OnStopRequest(nsIRequest* aRequest,
+                                                       nsresult aStatusCode) {
+-  if (!mIsCapturingResponseBody) {
+-    return NS_OK;
+-  }
+-
+-  if (mCapturedResponseStream) {
+-    mCapturedResponseStream->Close();
+-    mCapturedResponseStream = nullptr;
+-  }
+-
+-  if (NS_FAILED(aStatusCode)) {
+-    DispatchCompletion(false);
+-    mIsCapturingResponseBody = false;
+-    CleanupCapturedResponseBody();
+-    return NS_OK;
+-  }
+-
+-  nsresult rv = DispatchCompletion(true);
+-  mIsCapturingResponseBody = false;
+-  if (NS_SUCCEEDED(rv)) {
+-    mCapturedResponseFile = nullptr;
+-  } else {
+-    CleanupCapturedResponseBody();
+-  }
+-
+-  return rv;
++  return FinishCapture(NS_SUCCEEDED(aStatusCode) ? Outcome::Succeeded
++                                                 : Outcome::Failed);
+ }
+
+ NS_IMETHODIMP ExternalResponseListener::OnDataAvailable(
+     nsIRequest* aRequest, nsIInputStream* aInputStream, uint64_t aOffset,
+     uint32_t aCount) {
+-  if (mIsCapturingResponseBody && mCapturedResponseStream) {
+-    uint32_t written = 0;
+-    nsresult rv = aInputStream->ReadSegments(
+-        NS_CopySegmentToStream, mCapturedResponseStream, aCount, &written);
+-    NS_ENSURE_SUCCESS(rv, rv);
+-
+-    mCapturedBytes += written;
+-    static const TimeDuration kProgressInterval =
+-        TimeDuration::FromMilliseconds(500);
+-    if (TimeStamp::Now() - mLastProgressReport >= kProgressInterval) {
+-      DispatchProgress(aRequest);
+-    }
+-    return NS_OK;
++  if (mState == CaptureState::Pending) {
++    // An early body must never appear as a truncated successful download.
++    FinishCapture(Outcome::Failed);
++    aRequest->Cancel(NS_BINDING_ABORTED);
++    aRequest->Resume();
++    return NS_ERROR_ABORT;
++  }
++  if (mState != CaptureState::Writing) {
++    uint32_t discarded = 0;
++    return aInputStream->ReadSegments(NS_DiscardSegment, nullptr, aCount,
++                                      &discarded);
+   }
+
+-  uint32_t discarded = 0;
+-  return aInputStream->ReadSegments(NS_DiscardSegment, nullptr, aCount,
+-                                    &discarded);
++  if (!mCapturedResponseStream || !HasCurrentCapture()) {
++    FinishCapture(Outcome::Failed);
++    return NS_ERROR_ABORT;
++  }
++  uint32_t written = 0;
++  nsresult rv = aInputStream->ReadSegments(
++      NS_CopySegmentToStream, mCapturedResponseStream, aCount, &written);
++  // ReadSegments can report success after the writer failed partway through.
++  if (NS_FAILED(rv) || written != aCount) {
++    FinishCapture(Outcome::Failed);
++    return NS_FAILED(rv) ? rv : NS_ERROR_FAILURE;
++  }
++  mCapturedBytes += written;
++  static const TimeDuration kProgressInterval =
++      TimeDuration::FromMilliseconds(500);
++  if (TimeStamp::Now() - mLastProgressReport >= kProgressInterval) {
++    rv = DispatchProgress(aRequest);
++    if (NS_FAILED(rv)) {
++      FinishCapture(Outcome::Failed);
++    }
++  }
++  return rv;
+ }
+
+ NS_IMETHODIMP ExternalResponseListener::GetInterface(const nsIID& aIID,
+@@ -260,38 +285,79 @@ NS_IMETHODIMP ExternalResponseListener::AsyncOnChannelRedirect(
+   return NS_OK;
+ }
+
++bool ExternalResponseListener::HasCurrentCapture() const {
++  nsAutoCString path;
++  return mCaptureHandle && mCapturedResponseFile &&
++         NS_SUCCEEDED(mCapturedResponseFile->GetNativePath(path)) &&
++         MatchesCapturedResponse(mCaptureHandle.get(), path.get(), mCapturedBytes);
++}
++
+ nsresult ExternalResponseListener::BeginCapturingResponseBody() {
+-  nsresult rv = NS_GetSpecialDirectory(NS_OS_TEMP_DIR,
+-                                       getter_AddRefs(mCapturedResponseFile));
++  NS_ENSURE_TRUE(mState == CaptureState::Ready, NS_ERROR_FAILURE);
++  nsCOMPtr<nsIFile> file;
++  nsresult rv = NS_GetSpecialDirectory(NS_OS_TEMP_DIR, getter_AddRefs(file));
+   NS_ENSURE_SUCCESS(rv, rv);
+
+-  mCapturedResponseFile->AppendNative("reynard-download.tmp"_ns);
+-  rv = mCapturedResponseFile->CreateUnique(nsIFile::NORMAL_FILE_TYPE, 0600);
++  // The embedder keys delayed callbacks by path. Give every listener in the
++  // parent process a different prefix, even after the old file is moved.
++  static Atomic<uint64_t, Relaxed> sCaptureSequence(0);
++  nsAutoCString leaf;
++  leaf.AssignLiteral("reynard-download-");
++  leaf.AppendInt(++sCaptureSequence);
++  leaf.AppendLiteral("-XXXXXX");
++  rv = file->AppendNative(leaf);
++  NS_ENSURE_SUCCESS(rv, rv);
++  nsAutoCString path;
++  rv = file->GetNativePath(path);
+   NS_ENSURE_SUCCESS(rv, rv);
+
+-  rv = NS_NewLocalFileOutputStream(getter_AddRefs(mCapturedResponseStream),
+-                                   mCapturedResponseFile);
++  // mkstemp creates and opens a private file in one operation. A duplicated
++  // descriptor gives Gecko a stream without reopening a possibly reused name.
++  UniqueFileHandle handle(mkstemp(path.BeginWriting()));
++  NS_ENSURE_TRUE(handle && fcntl(handle.get(), F_SETFD, FD_CLOEXEC) != -1,
++                 NS_ERROR_FAILURE);
++  rv = file->InitWithNativePath(path);
++  NS_ENSURE_SUCCESS(rv, rv);
++  const mozilla::ipc::FileDescriptor output(handle.get());
++  NS_ENSURE_TRUE(output.IsValid(), NS_ERROR_FAILURE);
++  nsCOMPtr<nsIOutputStream> stream;
++  rv = NS_NewLocalFileOutputStream(getter_AddRefs(stream), output);
+   NS_ENSURE_SUCCESS(rv, rv);
++  NS_ENSURE_TRUE(stream && MatchesCapturedResponse(handle.get(), path.get(), 0),
++                 NS_ERROR_FAILURE);
+
+-  mIsCapturingResponseBody = true;
+-  mCapturedBytes = 0;
++  mCapturedResponseFile = std::move(file);
++  mCaptureHandle = std::move(handle);
++  mCapturedResponseStream = std::move(stream);
+   mLastProgressReport = TimeStamp::Now();
++  mState = CaptureState::Pending;
+   return NS_OK;
+ }
+
+-void ExternalResponseListener::CleanupCapturedResponseBody() {
++nsresult ExternalResponseListener::FinishCapture(Outcome aOutcome) {
++  if (mState == CaptureState::Ready || mState == CaptureState::Ended) {
++    return NS_OK;
++  }
++
++  bool success = aOutcome == Outcome::Succeeded &&
++                 mState == CaptureState::Writing && mCapturedResponseStream;
++  // Reentrant and delayed replies cannot finalize or resume this transfer again.
++  mState = CaptureState::Ended;
+   if (mCapturedResponseStream) {
+-    mCapturedResponseStream->Close();
++    const nsresult closed = mCapturedResponseStream->Close();
+     mCapturedResponseStream = nullptr;
++    success = success && NS_SUCCEEDED(closed);
+   }
+-
+-  if (mCapturedResponseFile) {
+-    nsresult rv = mCapturedResponseFile->Remove(false);
+-    if (NS_FAILED(rv)) {
+-      NS_WARNING("Failed to remove captured external response file");
+-    }
+-    mCapturedResponseFile = nullptr;
++  nsresult rv = NS_OK;
++  if (aOutcome != Outcome::Discard) {
++    rv = DispatchCompletion(success && HasCurrentCapture());
+   }
++
++  // iOS 13/15 has no compare-inode-and-unlink operation. Release the handles
++  // only. Leave rejected/partial temp files for sandbox temp reclamation.
++  mCaptureHandle = nullptr;
++  mCapturedResponseFile = nullptr;
++  return rv;
+ }
+
+ void ExternalResponseListener::HandleDecision(nsIRequest* aRequest,
+@@ -300,18 +366,28 @@ void ExternalResponseListener::HandleDecision(nsIRequest* aRequest,
+   AssertIsOnMainThread();
+
+   if (aType == DecisionType::Progress) {
+-    if (!aShouldContinue) {
++    if (mState == CaptureState::Writing &&
++        (!aShouldContinue || !HasCurrentCapture())) {
++      FinishCapture(Outcome::Failed);
+       aRequest->Cancel(NS_BINDING_ABORTED);
+     }
+     return;
+   }
+
+-  if (!aShouldContinue) {
+-    mIsCapturingResponseBody = false;
+-    CleanupCapturedResponseBody();
++  if (mState != CaptureState::Pending) {
++    return;
++  }
++  if (aShouldContinue && HasCurrentCapture()) {
++    mState = CaptureState::Writing;
++  } else {
++    FinishCapture(aShouldContinue ? Outcome::Failed : Outcome::Discard);
+     aRequest->Cancel(NS_BINDING_ABORTED);
+   }
+-  aRequest->Resume();
++  const nsresult rv = aRequest->Resume();
++  if (NS_FAILED(rv) && mState == CaptureState::Writing) {
++    FinishCapture(Outcome::Failed);
++    aRequest->Cancel(rv);
++  }
+ }
+
+ nsresult ExternalResponseListener::DispatchProgress(nsIRequest* aRequest) {
+@@ -428,7 +504,7 @@ nsresult ExternalResponseListener::DispatchExternalResponse(
+   NS_ENSURE_TRUE(DefineUTF8StringProperty(cx, payload, "url", uriSpec),
+                  NS_ERROR_FAILURE);
+
+-  NS_ENSURE_TRUE(mCapturedResponseFile, NS_ERROR_FAILURE);
++  NS_ENSURE_TRUE(HasCurrentCapture(), NS_ERROR_FAILURE);
+   nsAutoString localFilePath;
+   rv = mCapturedResponseFile->GetPath(localFilePath);
+   NS_ENSURE_SUCCESS(rv, rv);
