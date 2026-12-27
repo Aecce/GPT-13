@@ -1,0 +1,112 @@
+{
+  "archives": {
+    "cbindgen": [
+      "WFBMM4wvRGObt-GkDFW84A",
+      1889859,
+      "6640731a5e05c61652f1fe3d8a9188aba0ac6b7f7e4dec3b6c3bcc41a78f884b"
+    ],
+    "clang": [
+      "KEsXrwKHTX-MWIr_V4wRgA",
+      451906269,
+      "fd3237ef7cb9785f0d523e29cbae53512cd37e0486180eb0372fdce85f8a2330"
+    ],
+    "node": [
+      "DOnUxmMEQymUcRMItT5nuQ",
+      39302737,
+      "2b6a263c457679cd2d7d5209813b84b9bd8f470d7238a00fb3ee9bc1fd5bd7e5"
+    ]
+  },
+  "gate": "bd9fe6d8afe307259ee6337128d470f34052ae02687907d5a3dc9d3254cdd825",
+  "host": {
+    "host": "x86_64-apple-darwin",
+    "hostBuild": "24H241",
+    "ios": "18.5",
+    "iosroot": "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk",
+    "mac": "15.5",
+    "macBuild": "24F74",
+    "macroot": "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk",
+    "python": "3.12.10",
+    "sdkBuild": "22F76",
+    "target": "aarch64-apple-ios",
+    "xcode": "Xcode 16.4\nBuild version 16F6"
+  },
+  "locks": {
+    ".github/gecko-intel-request.json": "d0f633965a3a09d7970f655adc34c3f3cd982a9e",
+    "LICENSE": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+    "LICENSE.firefox": "d0a1fa1482eea82e19510e7920cbe3a03e41f691",
+    "NOTICE.md": "75150e5f8c177949bd8abd16abce8f15b34a272f",
+    "browser/Configuration/Reynard.xcconfig": "7ce9584f1a733e44df7d410521b22970893b81f5",
+    "browser/Scripts/AddGecko.sh": "b57339b2d37ac6b436956e4d88fb128d2d10e886",
+    "browser/project-reynardgpt.yml": "6472f546ec91016c1531210ed5ca51ac213ce7cc",
+    "patches": "1b7f47f5d31252a31565e5313feb6d46b3251464",
+    "tools/development/build-gecko.sh": "c1da3018dfa3efa624586fd221567751e42ba442",
+    "tools/gecko_ci/driver.py": "e9add3f0d56673e50a9b8c4eeab0cb1f5a5b8bb5",
+    "tools/gecko_ci/intel_probe.py": "292e825fa4ea57a291cb4250c9123d35abc680cf"
+  },
+  "mozconfig": "ac_add_options --enable-application=mobile/ios\nac_add_options --target=aarch64-apple-ios\nac_add_options --enable-ios-target=13.0\nac_add_options --enable-webrtc\nac_add_options --enable-optimize\nac_add_options --enable-release\nac_add_options --enable-rust-simd\nac_add_options --without-wasm-sandboxed-libraries\nac_add_options --disable-debug\nac_add_options --disable-tests\nac_add_options --disable-bootstrap\nac_add_options --with-macos-sdk=/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk\nac_add_options --with-ios-sdk=/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk\nac_add_options --with-libclang-path=/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/lib\nmk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-aarch64-apple-ios\n",
+  "patched": "35aebec439d1d8f810fec5b5cfed9f50255dd7ff",
+  "patches": "231b2cb3b02f35332547cbe83efdc52f746469c4bc6cac2831a743deea55a0a5",
+  "python": "3.12.10",
+  "revision": "c178247e1dfea52241a6b18b18cf3a00f8da935c",
+  "source": "67a42390d152b075ec56ffe52db381fc1d1564c8",
+  "tools": {
+    "cargo": "cargo 1.94.1 (29ea6fb6a 2026-03-24)",
+    "cbindgen": "cbindgen 0.29.4",
+    "clang": "clang version 21.1.8 (taskcluster-X9NEWbz2TemS9irhvAlf6w)\nTarget: x86_64-apple-darwin24.6.0\nThread model: posix\nInstalledDir: /Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/bin",
+    "node": "v22.16.0",
+    "rust": "rustc 1.94.1 (e408947bf 2026-03-25)\nbinary: rustc\ncommit-hash: e408947bfd200af42db322daf0fadfe7e26d3bd1\ncommit-date: 2026-03-25\nhost: x86_64-apple-darwin\nrelease: 1.94.1\nLLVM version: 21.1.8"
+  },
+  "validated": {
+    "CARGO": "/Users/runner/.rustup/toolchains/1.94.1-x86_64-apple-darwin/bin/cargo",
+    "CBINDGEN": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/cbindgen/cbindgen",
+    "CC": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/bin/clang -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk -mios-version-min=13.0 --target=aarch64-apple-ios",
+    "CC_TYPE": "clang",
+    "CC_VERSION": "21.1.8",
+    "CXX": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/bin/clang++ -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk -mios-version-min=13.0 -std=gnu++20 --target=aarch64-apple-ios",
+    "HOST_CC": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/bin/clang -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk",
+    "HOST_CC_TYPE": "clang",
+    "HOST_CC_VERSION": "21.1.8",
+    "HOST_CPU_ARCH": "x86_64",
+    "HOST_CXX": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/bin/clang++ -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk -stdlib=libc++ -std=gnu++20",
+    "HOST_OS_ARCH": "Darwin",
+    "IPHONEOS_SDK_DIR": "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk",
+    "MACOS_SDK_DIR": "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk",
+    "MOZ_BUILD_APP": "mobile/ios",
+    "MOZ_LIBCLANG_PATH": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/clang/lib",
+    "MOZ_OPTIMIZE": "1",
+    "MOZ_WEBRTC": "1",
+    "MOZ_WIDGET_TOOLKIT": "uikit",
+    "NODEJS": "/Users/runner/work/GPT-13/GPT-13/.gecko-intel-configure/node/bin/node",
+    "OS_CFLAGS": [
+      "-pthread",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fno-math-errno",
+      "-fdiagnostics-absolute-paths",
+      "-fPIC",
+      "-idirafter",
+      "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk/usr/include"
+    ],
+    "OS_CXXFLAGS": [
+      "-fno-rtti",
+      "-pthread",
+      "-fno-sized-deallocation",
+      "-fno-aligned-new",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-fno-math-errno",
+      "-fno-exceptions",
+      "-fdiagnostics-absolute-paths",
+      "-fPIC",
+      "-idirafter",
+      "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk/usr/include"
+    ],
+    "RUSTC": "/Users/runner/.rustup/toolchains/1.94.1-x86_64-apple-darwin/bin/rustc",
+    "RUST_HOST_TARGET": "x86_64-apple-darwin",
+    "RUST_TARGET": "aarch64-apple-ios",
+    "TARGET_CPU": "aarch64",
+    "TARGET_KERNEL": "Darwin",
+    "TARGET_OS": "iOS"
+  },
+  "workflow": "f12ca0c492e69510a03d60f417e97514fb5ad6b8bd4827548eeedefff8457e79"
+}
