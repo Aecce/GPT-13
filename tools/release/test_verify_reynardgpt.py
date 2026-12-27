@@ -188,7 +188,8 @@ class Scratch(unittest.TestCase):
         return m.inspect(write(self.tmp / "sample with spaces", data))
 
     def run_cli(self, script, *args):
-        return sp.run([str(HERE / script), *args], cwd=self.tmp, capture_output=True, text=True,
+        interpreter = [sys.executable, "-I", "-B"] if script.endswith(".py") else ["sh"]
+        return sp.run([*interpreter, str(HERE / script), *args], cwd=self.tmp, capture_output=True, text=True,
                       timeout=60, env={k: v for k, v in os.environ.items() if k != "REYNARDGPT_TIPA_SHA256"})
 
 
