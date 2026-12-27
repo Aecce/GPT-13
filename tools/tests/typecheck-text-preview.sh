@@ -2,8 +2,13 @@
 set -eu
 cd "$(dirname "$0")/../.."
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-exec xcrun --sdk iphoneos swiftc -target arm64-apple-ios15.0 -sdk "$sdk" -typecheck \
-    browser/ReynardGPT/Core/GPTTextPreview.swift \
-    browser/ReynardGPT/Core/GPTMarkdownPreview.swift \
-    browser/ReynardGPT/Core/GPTHTMLPreview.swift \
-    browser/ReynardGPT/App/GPTTextViewController.swift
+for deployment in 15.0 13.0; do
+    set -- xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
+        -target "arm64-apple-ios$deployment" -sdk "$sdk" \
+        browser/ReynardGPT/Core/GPTTextPreview.swift \
+        browser/ReynardGPT/Core/GPTMarkdownPreview.swift \
+        browser/ReynardGPT/Core/GPTHTMLPreview.swift \
+        browser/ReynardGPT/App/GPTTextViewController.swift
+    printf 'argv: <%s>\n' "$@"
+    "$@"
+done
