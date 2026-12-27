@@ -2,7 +2,7 @@
 
 **目标设备为 iPod touch（第 7 代，Touch7），目标系统为 iOS 15.8.8。** [Aecce/GPT-13 的实验分支](https://github.com/Aecce/GPT-13/tree/validation/ios15)用 Gecko 打开 [Codex 官方网页](https://chatgpt.com/codex/)，由网页处理账户和任务。应用提供返回、回到 Codex、下载管理以及小屏上的原生文件阅读。项目与 OpenAI 无隶属、认可或赞助关系。
 
-> **还没有经过验证的本分支安装包。** Intel 主机已完成固定 Firefox 的配置及首轮 43 个设备对象编译。最新下载引擎修补已通过真实 SDK 的 25 个设备对象检查；完整 Gecko 编译、应用链接、TIPA 校验、Touch7 启动及真实远程操作仍待验证。请勿用上游发行包替代本分支验收。
+> **完整 Gecko 引擎已链接，尚无经过验证的应用安装包。** [Intel 构建记录](https://github.com/Aecce/GPT-13/actions/runs/52069117530/job/160999657676)确认 XUL 和九个动态库通过 iOS 设备检查。该作业未链接应用，也未保留引擎二进制。TIPA 校验、Touch7 启动及官方 Codex 远程操作仍待验证。请勿用上游发行包替代本分支验收。
 
 ## 从这里开始
 
@@ -15,7 +15,7 @@
 
 ## 目前能证明什么
 
-下表以 2026-12-27 的公开提交 [`3b6a5f2`](https://github.com/Aecce/GPT-13/commit/3b6a5f23c3e71ff2a5c926fc41cbf655e6f1ea56) 为资料基线。每一项只对链接中的提交和检查范围成立。
+下表更新至 2026-12-27 的公开提交 [`a3aaa42`](https://github.com/Aecce/GPT-13/commit/a3aaa424c097696b7186e23a586bb7e2f6a006c8)。每项结论仅适用于对应提交及实际执行的步骤。
 
 | 证据 | 可以得出的结论 | 仍需验证 |
 | --- | --- | --- |
@@ -23,7 +23,8 @@
 | [Intel 探针](https://github.com/Aecce/GPT-13/actions/runs/52052833143) | 在 Intel Mac 上生成 iOS 设备用的 arm64 C、Rust 对象并链接测试动态库，最低目标 13.0 | Firefox `configure`、完整 Gecko `dist`、应用链接 |
 | [Intel 配置](https://github.com/Aecce/GPT-13/actions/runs/52055850465/job/160957365536) · [`3b6a5f2`](https://github.com/Aecce/GPT-13/commit/3b6a5f23c3e71ff2a5c926fc41cbf655e6f1ea56) | 源码树、314 个补丁、主机、目标和 SDK 已核对，`mach configure` 成功 | 完整引擎、缓存、链接、签名和设备运行 |
 | [首片对象编译](https://github.com/Aecce/GPT-13/actions/runs/52060008617) | 官方 SDK 实际编译 18 个 mozglue 与 25 个 UIKit 设备对象，缓存准确保存和读回 | 仅对旧源码树成立；非完整引擎或链接 |
-| [新下载引擎编译](https://github.com/Aecce/GPT-13/actions/runs/52065465327) | 新树重新配置、25 个 UIKit 设备对象和实际 ObjC++ 下载组件编译成功 | Swift 文件交接审查、完整引擎链接仍未完成 |
+| [新下载引擎编译](https://github.com/Aecce/GPT-13/actions/runs/52065465327) | 新树重新配置、25 个 UIKit 设备对象和实际 ObjC++ 下载组件编译成功 | Swift 文件交接仍待审查 |
+| [完整 Gecko 设备链接](https://github.com/Aecce/GPT-13/actions/runs/52069117530/job/160999657676) · [`a3aaa42`](https://github.com/Aecce/GPT-13/commit/a3aaa424c097696b7186e23a586bb7e2f6a006c8) | XUL、九个动态库及依赖关系通过 arm64 iOS 13.0 检查 | 未保留可复用的 `dist`。默认主题、应用链接及桌面搜索路径的发布阻断项见[验收状态](Testing-and-Release.md) |
 | [真实 Apple SDK 类型检查](https://github.com/Aecce/GPT-13/actions/runs/52067101542) · [Linux Swift](https://github.com/Aecce/GPT-13/actions/runs/52067101500) | iOS 13/15 类型检查与主机回归通过；Swift 6 语言模式仍有隔离警告 | 完整应用链接、设备行为 |
 | [离线验收](https://github.com/Aecce/GPT-13/actions/runs/52067275205) | 发布校验 35/35，含实际交叉链接夹具 | 实际应用制包、签名及安装 |
 | [ARM 检查作业](https://github.com/Aecce/GPT-13/actions/runs/52050071485/job/160938762117) | 作业取消，未取得 ARM 主机检查结果 | 可用空间、工具预检、分段编译和恢复 |

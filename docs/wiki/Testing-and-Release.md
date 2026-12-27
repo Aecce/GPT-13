@@ -77,4 +77,6 @@ shasum -a 256 dist/ReynardGPT-TrollStore.tipa
 
 ## 当前放行状态
 
-第二轮独立复审的离线结果：发布检查 34/34、Swift 事件 66/66；Gecko 修补的 43 个监听器场景三轮通过。随后新的真实 Mac SDK iOS13/15 类型检查、25 个新版 UIKit 设备对象编译均通过；Linux Swift 回归与真实 LLVM 离线门禁 35/35 同样通过。还没有完整 Gecko 链接或端到端设备证据。Swift 文件交接最终审查未完成，严禁把隔离源码 CI 当作安装包放行。
+第二轮独立复审完成发布检查 34/34、Swift 事件 66/66。Gecko 修补的 43 个监听器场景三轮通过。随后 iOS 13/15 SDK 类型检查、25 个新版 UIKit 设备对象编译、Linux Swift 回归与真实 LLVM 离线门禁 35/35 通过。
+
+[完整 Gecko 作业](https://github.com/Aecce/GPT-13/actions/runs/52069117530/job/160999657676)已验证设备引擎链接。证明中没有默认主题目录核验记录，E3 的这项证据仍待补充。E4 的三个应用目标链接及后续设备验收均未验证。XUL 的 `ChannelPrefs.framework` 桌面搜索路径阻断发布，Swift 文件交接最终审查也未完成。当前不得放行安装包。
