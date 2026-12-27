@@ -170,3 +170,26 @@ struct GPTNavigationPolicy {
         }
     }
 }
+
+// A replacement window can terminate before finishing its first load.
+// Keep one explicit retry available instead of auto-opening a crash loop.
+struct GPTBrowserRecovery {
+    private var lastAutomaticRetry: TimeInterval?
+
+    mutating func shouldRetry(visible: Bool, uptime: TimeInterval) -> Bool {
+        guard visible else { return false }
+        if let previous = lastAutomaticRetry, uptime - previous < 30 { return false }
+        lastAutomaticRetry = uptime
+        return true
+    }
+
+    static func destination(after url: URL) -> URL {
+        // Never replay a login callback, download URL, or transient blob after termination.
+        guard url.scheme == "https", url.host == "chatgpt.com", url.port == nil,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path == "/codex" || url.path.hasPrefix("/codex/") else {
+            return GPTNavigationPolicy.homeURL
+        }
+        return url
+    }
+}

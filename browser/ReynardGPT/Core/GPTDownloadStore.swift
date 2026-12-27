@@ -1,5 +1,4 @@
 import Foundation
-import GeckoView
 
 extension Notification.Name {
     static let gptDownloadsDidChange = Notification.Name("GPTDownloadsDidChange")
@@ -36,6 +35,11 @@ struct GPTDownloadSummary: Equatable {
 final class GPTDownloadStore {
     static let shared = GPTDownloadStore()
 
+    // Toolbar updates must not enumerate and stat every file on each progress callback.
+    var badge: (activeCount: Int, totalCount: Int, hasUnviewedCompletedDownloads: Bool) {
+        (activeDownloads.count, activeDownloads.count + records.count, hasUnviewedCompletedDownloads)
+    }
+
     private struct Record: Codable {
         let id: UUID
         let fileName: String
@@ -48,10 +52,7 @@ final class GPTDownloadStore {
 
     private struct ActiveDownload {
         let id: UUID
-        let localFilePath: String
         let fileName: String
-        let destinationURL: URL
-        let sourceURL: String
         let mimeType: String?
         let addedAt: Date
         let expectedBytes: Int64?
@@ -62,11 +63,13 @@ final class GPTDownloadStore {
     private let downloadsDirectory: URL
     private let manifestURL: URL
     private var records: [Record] = []
+    private var cancelledPaths: Set<String> = []
     private var activeDownloads: [String: ActiveDownload] = [:]
     private var hasUnviewedCompletedDownloads = false
     private var lastProgressNotification = Date.distantPast
 
-    private init() {
+    private convenience init() {
+        let fileManager = FileManager.default
         guard let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first,
               let applicationSupport = fileManager.urls(
                 for: .applicationSupportDirectory,
@@ -75,6 +78,10 @@ final class GPTDownloadStore {
             fatalError("GPT download storage directories are unavailable")
         }
 
+        self.init(documents: documents, applicationSupport: applicationSupport)
+    }
+
+    init(documents: URL, applicationSupport: URL) {
         downloadsDirectory = documents.appendingPathComponent("Downloads", isDirectory: true)
         let metadataDirectory = applicationSupport
             .appendingPathComponent("ReynardGPT", isDirectory: true)
@@ -137,24 +144,23 @@ final class GPTDownloadStore {
     }
 
     @discardableResult
-    func begin(_ response: ExternalResponseInfo) -> Bool {
-        if activeDownloads[response.localFilePath] != nil { return true }
+    func begin(
+        localFilePath: String, filename: String?, url: String, mimeType: String?, contentLength: Int64?
+    ) -> Bool {
+        guard !localFilePath.isEmpty, !cancelledPaths.contains(localFilePath) else { return false }
+        if activeDownloads[localFilePath] != nil { return true }
 
         let fileName = uniqueFileName(
-            suggestedName: response.filename,
-            sourceURL: URL(string: response.url),
-            mimeType: response.mimeType
+            suggestedName: filename,
+            sourceURL: URL(string: url),
+            mimeType: mimeType
         )
-        let destinationURL = downloadsDirectory.appendingPathComponent(fileName)
-        activeDownloads[response.localFilePath] = ActiveDownload(
+        activeDownloads[localFilePath] = ActiveDownload(
             id: UUID(),
-            localFilePath: response.localFilePath,
             fileName: fileName,
-            destinationURL: destinationURL,
-            sourceURL: response.url,
-            mimeType: response.mimeType,
+            mimeType: mimeType,
             addedAt: Date(),
-            expectedBytes: response.contentLength,
+            expectedBytes: contentLength,
             downloadedBytes: 0
         )
         notifyChange()
@@ -175,26 +181,33 @@ final class GPTDownloadStore {
     }
 
     func complete(localFilePath: String, succeeded: Bool) {
-        guard let active = activeDownloads.removeValue(forKey: localFilePath) else {
-            try? fileManager.removeItem(at: URL(fileURLWithPath: localFilePath))
+        // If cancellation lost the race with Gecko's final write, only the successful
+        // handoff belongs to us. Gecko cleans up failures itself.
+        if cancelledPaths.remove(localFilePath) != nil {
+            if succeeded { try? fileManager.removeItem(at: URL(fileURLWithPath: localFilePath)) }
             return
         }
-
+        // A late or duplicate completion does not grant ownership of a path.
+        guard let active = activeDownloads.removeValue(forKey: localFilePath) else { return }
         let temporaryURL = URL(fileURLWithPath: localFilePath)
-        guard succeeded, importFile(from: temporaryURL, to: active.destinationURL) else {
-            try? fileManager.removeItem(at: temporaryURL)
+        // Another download or Files may have claimed this name during the transfer.
+        let name = uniqueFileName(suggestedName: active.fileName, sourceURL: nil, mimeType: nil)
+        let destination = downloadsDirectory.appendingPathComponent(name)
+        guard succeeded, importFile(from: temporaryURL, to: destination) else {
+            // Gecko removes its own temporary file after a failed transfer.
+            if succeeded { try? fileManager.removeItem(at: temporaryURL) }
             notifyChange()
             return
         }
 
-        let fileSize = ((try? fileManager.attributesOfItem(atPath: active.destinationURL.path)[.size])
+        let fileSize = ((try? fileManager.attributesOfItem(atPath: destination.path)[.size])
             as? NSNumber)?.int64Value ?? active.downloadedBytes
         records.insert(
             Record(
                 id: active.id,
-                fileName: active.fileName,
-                relativePath: active.destinationURL.lastPathComponent,
-                sourceURL: active.sourceURL,
+                fileName: name,
+                relativePath: destination.lastPathComponent,
+                sourceURL: "", // Keep the legacy schema without persisting signed URLs.
                 mimeType: active.mimeType,
                 fileSize: fileSize,
                 addedAt: active.addedAt
@@ -212,16 +225,30 @@ final class GPTDownloadStore {
         notifyChange()
     }
 
-    func remove(id: UUID) {
-        if let active = activeDownloads.first(where: { $0.value.id == id }) {
+    func cancelOutstanding() {
+        // The destroyed Gecko window cannot hand off a capture. Its listener owns
+        // cleanup until completion. Unlinking a live capture would allow path reuse.
+        cancelledPaths.removeAll()
+        guard !activeDownloads.isEmpty else { return }
+        activeDownloads.removeAll()
+        notifyChange()
+    }
+
+    // The swipe action was created from a snapshot. A pending "Cancel" must never
+    // turn into "Delete" if Gecko finishes while that swipe menu is open.
+    func remove(_ item: GPTDownloadItem) {
+        let id = item.id
+        if item.state == .downloading {
+            guard let active = activeDownloads.first(where: { $0.value.id == id }) else { return }
             activeDownloads.removeValue(forKey: active.key)
-            try? fileManager.removeItem(at: URL(fileURLWithPath: active.key))
+            cancelledPaths.insert(active.key) // next progress reply cancels the channel
             notifyChange()
             return
         }
 
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         let record = records.remove(at: index)
+        if records.isEmpty { hasUnviewedCompletedDownloads = false }
         let fileURL = downloadsDirectory.appendingPathComponent(record.relativePath)
         try? fileManager.removeItem(at: fileURL)
         saveRecords()
@@ -269,7 +296,8 @@ final class GPTDownloadStore {
             }
             return true
         } catch {
-            try? fileManager.removeItem(at: destinationURL)
+            // Both move and copy can fail because the destination already exists.
+            // Never unlink an existing file that this import does not own.
             return false
         }
     }
@@ -292,7 +320,7 @@ final class GPTDownloadStore {
         var result = name
         var index = 2
         while fileManager.fileExists(atPath: downloadsDirectory.appendingPathComponent(result).path)
-            || activeDownloads.values.contains(where: { $0.fileName == result }) {
+            || activeDownloads.values.contains(where: { $0.fileName.caseInsensitiveCompare(result) == .orderedSame }) {
             let suffix = pathExtension.isEmpty ? "" : ".\(pathExtension)"
             result = "\(base) (\(index))\(suffix)"
             index += 1

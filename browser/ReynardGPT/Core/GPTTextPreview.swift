@@ -44,16 +44,29 @@ struct GPTTextPreview {
         defer { close(directory) }
         let fd = openat(directory, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw invalid }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
+        defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { throw invalid }
         // off_t can import as Int on Linux and Int64 on Darwin.
         let size = Int64(info.st_size)
         guard size >= 0 else { throw invalid }
         let count = Int(min(size, Int64(limit)))
-        let bytes = try handle.read(upToCount: count) ?? Data()
-        guard bytes.count == count, !bytes.contains(0) else { throw invalid }
+        // FileHandle.read(upToCount:) requires iOS 13.4. Read this descriptor only,
+        // tolerating short reads and interrupted syscalls without increasing the budget.
+        var bytes = Data(count: count)
+        if count > 0 {
+            try bytes.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) throws -> Void in
+                guard let base = buffer.baseAddress else { throw invalid }
+                var offset = 0
+                while offset < count {
+                    let n = pread(fd, base.advanced(by: offset), count - offset, off_t(offset))
+                    if n == -1 && errno == EINTR { continue }
+                    guard n > 0 else { throw invalid }
+                    offset += n
+                }
+            }
+        }
+        guard !bytes.contains(0) else { throw invalid }
         let truncated = size > Int64(limit)
         if let text = String(data: bytes, encoding: .utf8) {
             return GPTTextPreview(text: text, truncated: truncated, url: url)
