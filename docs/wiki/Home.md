@@ -2,7 +2,7 @@
 
 **目标设备为 iPod touch（第 7 代，Touch7），目标系统为 iOS 15.8.8。** [Aecce/GPT-13 的实验分支](https://github.com/Aecce/GPT-13/tree/validation/ios15)用 Gecko 打开 [Codex 官方网页](https://chatgpt.com/codex/)，由网页处理账户和任务。应用提供返回、回到 Codex、下载管理以及小屏上的原生文件阅读。项目与 OpenAI 无隶属、认可或赞助关系。
 
-> **还没有经过验证的本分支安装包。** 目前能复现的是部分源码检查和交叉编译探针。完整 Firefox 配置、Gecko 编译、应用链接、TIPA 校验、Touch7 启动及真实远程操作仍待验证。请勿用上游发行包替代本分支验收。
+> **还没有经过验证的本分支安装包。** Intel 主机已完成固定 Firefox 的配置及首轮 43 个设备对象编译。最新下载引擎修补正在单独验证；完整 Gecko 编译、应用链接、TIPA 校验、Touch7 启动及真实远程操作仍待验证。请勿用上游发行包替代本分支验收。
 
 ## 从这里开始
 
@@ -15,12 +15,15 @@
 
 ## 目前能证明什么
 
-下表以 2026-12-27 的公开提交 [`f0d12d9`](https://github.com/Aecce/GPT-13/commit/f0d12d906958984e0ca078d45fba69cae9334f2c) 为资料基线。每一项只对链接中的提交和检查范围成立。
+下表以 2026-12-27 的公开提交 [`3b6a5f2`](https://github.com/Aecce/GPT-13/commit/3b6a5f23c3e71ff2a5c926fc41cbf655e6f1ea56) 为资料基线。每一项只对链接中的提交和检查范围成立。
 
 | 证据 | 可以得出的结论 | 仍需验证 |
 | --- | --- | --- |
 | [Linux 主机测试](https://github.com/Aecce/GPT-13/actions/runs/52048982441) · [macOS 检查](https://github.com/Aecce/GPT-13/actions/runs/52048982432) | 导航、恢复、预览和下载的 Swift 主机测试通过。Mac 另通过 iOS 15.0 / 13.0 预览类型检查、应用语法解析和 XcodeGen 工程检查 | 使用真实 GeckoView 的完整应用编译、链接和运行 |
 | [Intel 探针](https://github.com/Aecce/GPT-13/actions/runs/52052833143) | 在 Intel Mac 上生成 iOS 设备用的 arm64 C、Rust 对象并链接测试动态库，最低目标 13.0 | Firefox `configure`、完整 Gecko `dist`、应用链接 |
+| [Intel 配置](https://github.com/Aecce/GPT-13/actions/runs/52055850465/job/160957365536) · [`3b6a5f2`](https://github.com/Aecce/GPT-13/commit/3b6a5f23c3e71ff2a5c926fc41cbf655e6f1ea56) | 源码树、314 个补丁、主机、目标和 SDK 已核对，`mach configure` 成功 | 完整引擎、缓存、链接、签名和设备运行 |
+| [首片对象编译](https://github.com/Aecce/GPT-13/actions/runs/52060008617) | 官方 SDK 实际编译 18 个 mozglue 与 25 个 UIKit 设备对象，缓存准确保存和读回 | 仅对旧源码树成立；非完整引擎或链接 |
+| [新下载引擎编译](https://github.com/Aecce/GPT-13/actions/runs/52065465327) | 单独的新源码验证任务已提交，结果以实际日志为准 | Swift 文件交接审查和新版引擎编译仍有待完成 |
 | [ARM 检查作业](https://github.com/Aecce/GPT-13/actions/runs/52050071485/job/160938762117) | 作业取消，未取得 ARM 主机检查结果 | 可用空间、工具预检、分段编译和恢复 |
 
 工程的最低部署目标是 iOS 13.0。**设备可用性要用实机证明。** 上游在 iPhone 13 Pro（iOS 15.3.1）上的测试不适用于本分支。能登录、打开普通对话或看到 Codex 首页，也不能据此判断远程任务是否可读、能否提交新一轮操作。

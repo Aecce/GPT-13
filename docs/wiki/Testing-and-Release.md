@@ -29,18 +29,18 @@
 | [预览](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tests/GPTTextPreviewTests.swift) | 65,536 与 65,537 字节、跨界中文和表情、无效编码、符号链接、Markdown / HTML 超限退回源码及迟到结果 |
 | [下载](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tests/GPTDownloadStoreTests.swift) | 同名竞争、取消和完成交错、重复完成、关闭会话、重开清单、已完成文件与预览的交接 |
 
-[中文输入 UI 用例](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tests/ReynardGPTUITests/ChineseCompositionCaretTests.swift)加载本地诊断页并保留截图。它不在上述主机测试内，也没有覆盖官方登录或 Codex 任务。运行正式验收时移除测试页面覆盖。
+候选的 `testPinyinCompositionCommitDiagnostic` 使用本地诊断页。记录非空组词、可识别的“你好”候选、提交和最终文字。按键或候选不可见时跳过。运行 `node tests/check-ime-diagnostic.js` 只检查模拟事件。自然码双拼、视觉光标、键盘遮挡和正式网页需要分开实测。正式验收时移除测试页面覆盖。
 
 ## 安装前先核对候选包
 
-在专用 Mac 工作副本上，只对来源可信的本分支产物执行[校验脚本](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/release/verify-reynardgpt-tipa.sh)。该脚本会重建验证用的临时目录。
+在专用 Mac 工作副本上，只对可信来源的产物执行与候选同一提交的校验脚本。将可信构建记录中的 SHA-256 单独提供为 `TRUSTED_TIPA_SHA256`。只对待检查文件自行计算摘要不能证明来源。
 
 ```bash
-tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa
+tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256 "${TRUSTED_TIPA_SHA256:?}"
 shasum -a 256 dist/ReynardGPT-TrollStore.tipa
 ```
 
-检查命令成功退出且显示 `ReynardGPT package verification passed`，核对大小和两次 SHA-256。基线脚本默认版本为 `0.1.26`，并检查主程序、Helper、GeckoView、XUL、JIT 辅助程序、架构、依赖、部分签名与权限、资源及排除项。发布人还须逐一核对最终包内 Mach-O 的设备平台和最低系统版本，审阅权限及实际分发内容。只见到 `arm64` 无法区分设备与模拟器。
+命令应以零退出并显示 `Static TIPA and Mach-O signature checks passed. Installation and device behavior remain untested.`。核对版本、字节数、SHA-256、设备平台、最低系统、依赖和权限。静态签名检查通过后，还需在目标设备验证安装与运行。
 
 ## Touch7 最少手动验收
 
@@ -74,3 +74,7 @@ shasum -a 256 dist/ReynardGPT-TrollStore.tipa
 ```
 
 报告只保留必要的脱敏信息。不要上传登录资料、完整地址、原始日志、账户或任务截图、任务标识、文件内容、站点资料或应用容器。
+
+## 当前放行状态
+
+第二轮独立复审的离线结果：发布检查 34/34、Swift 事件 66/66；Gecko 修补的 43 个监听器场景三轮通过。以上均不是最新 Apple SDK 或端到端设备证据。Swift 文件交接最终审查未完成，严禁把隔离源码 CI 当作安装包放行。
