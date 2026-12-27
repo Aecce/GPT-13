@@ -1,8 +1,8 @@
-name: Intel full guarded Gecko link
+name: Intel guarded Gecko and unsigned iOS link
 'on':
   push:
     branches: [validation/ios15]
-    paths: [.github/gecko-intel-full-request.json]
+    paths: [.github/gecko-intel-native-link-request.json]
 permissions:
   contents: read
 concurrency:
@@ -39,7 +39,7 @@ jobs:
   engine:
     needs: authorize
     runs-on: macos-15-intel
-    timeout-minutes: 345
+    timeout-minutes: 310
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: '1'
@@ -51,8 +51,8 @@ jobs:
           submodules: false
           persist-credentials: false
           fetch-depth: 2
-      - name: Build all Gecko targets and verify linked device libraries
-        timeout-minutes: 335
+      - name: Verify fresh Gecko then link unsigned native targets on this runner
+        timeout-minutes: 305
         shell: bash
         env:
           GUARD_CHECKED: ${{ needs.authorize.outputs.checked }}
