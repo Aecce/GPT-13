@@ -60,6 +60,29 @@ private enum NavigationPolicyTestRunner {
                 failures.append("Incorrect home detection: " + address)
             }
         }
+        var recovery = GPTBrowserRecovery()
+        if recovery.shouldRetry(visible: false, uptime: 1)
+            || !recovery.shouldRetry(visible: true, uptime: 2)
+            || recovery.shouldRetry(visible: true, uptime: 3)
+            || !recovery.shouldRetry(visible: true, uptime: 32) {
+            failures.append("Recovery must be foreground-only and rate limited")
+        }
+        let task = URL(string: "https://chatgpt.com/codex/tasks/example")!
+        if GPTBrowserRecovery.destination(after: task) != task {
+            failures.append("Lost task location during recovery")
+        }
+        for transient in [
+            "https://auth.openai.com/authorize", "https://chatgpt.com/codex/?code=example",
+            "https://chatgpt.com/codex/#secret", "https://chatgpt.com.example.org/codex/tasks/x",
+            "https://chatgpt.com/codex-other", "blob:https://chatgpt.com/object",
+            "https://files.oaiusercontent.com/report", "data:text/plain,example"
+        ] {
+            guard let url = URL(string: transient), GPTBrowserRecovery.destination(after: url) == home else {
+                failures.append("Replayed transient location after termination")
+                continue
+            }
+        }
+
         let userAgentPolicy = GPTUserAgentPolicy()
 
 expect(
@@ -231,7 +254,7 @@ if standardConfiguration.platformOverride != "Linux armv81"
 }
 
         if failures.isEmpty {
-            print("ReynardGPT navigation and user-agent policies: 24 tests passed")
+            print("ReynardGPT navigation, recovery and user-agent policy tests passed")
         } else {
             failures.forEach { fputs("FAIL: \($0)\n", stderr) }
             exit(1)
