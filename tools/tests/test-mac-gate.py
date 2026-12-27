@@ -20,10 +20,17 @@ class GateTests(unittest.TestCase):
         job = wf['jobs']['swift']
         self.assertEqual(job['runs-on'], 'macos-15-intel')
         self.assertEqual(job['timeout-minutes'],10)
-        checkout, gate = job['steps']
+        checkout, gate, native = job['steps']
         self.assertIs(checkout['with']['submodules'],False)
         self.assertIs(checkout['with']['persist-credentials'],False)
-        self.assertEqual(checkout['with']['sparse-checkout'].splitlines(),['browser','tests','tools/tests'])
+        self.assertEqual(checkout['with']['sparse-checkout'].splitlines(), [
+            'browser', 'tests', 'tools/tests', 'patches/widget/uikit', 'patches/toolkit/xre'])
+        for path in ('browser/**', 'engine/firefox', 'patches/widget/uikit/**',
+                     'patches/toolkit/xre/**', 'tests/**'):
+            self.assertIn(path, wf['on']['push']['paths'])
+        self.assertEqual(native['run'].splitlines(), [
+            'set -euo pipefail', 'python3 -B tests/check-gecko-delegates.py',
+            'python3 -B tests/typecheck-native-app.py --fetch'])
         self.assertEqual(gate['run'],'bash tools/tests/validate-macos.sh .')
         self.assertNotIn('.github/gecko-ci-request.json', wf['on']['push']['paths'])
 
