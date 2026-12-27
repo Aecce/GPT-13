@@ -25,7 +25,10 @@ struct GPTMarkdownPreview {
     private(set) var runs: [Run] = []
 
     init?(_ source: String) {
-        guard !source.isEmpty, source.utf8.count <= Self.maxBytes else { return nil }
+        // Large display-only documents go straight to source paging, before
+        // normalization, splitting or any per-line regular expression work.
+        guard !source.isEmpty, source.utf8.count <= Self.maxBytes,
+              GPTPreviewLayout.fits(source) else { return nil }
         let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.split(separator: "\n", maxSplits: Self.maxLines,
@@ -101,5 +104,96 @@ struct GPTMarkdownPreview {
         guard runs.count < Self.maxRuns else { return false }
         runs.append(Run(style: style, text: text))
         return true
+    }
+}
+
+// Estimate the display cost of hard breaks and long lines before TextKit
+// layout. Actual line counts vary with font and width. Keep source slices
+// on Character boundaries, including CRLF, combining marks and ZWJ sequences.
+struct GPTPreviewLayout {
+    private struct Budget {
+        // A fixed estimate keeps page boundaries stable across rotations.
+        static let columns = 24
+        var rows = 1
+        var column = 0
+
+        mutating func consume(_ character: Character) -> Bool {
+            if character.isNewline {
+                rows += 1
+                column = 0
+            } else {
+                let width = character == "\t" ? 8 : 1
+                if column + width > Self.columns {
+                    rows += 1
+                    column = 0
+                }
+                column += width
+            }
+            return rows <= GPTMarkdownPreview.maxLines
+        }
+    }
+
+    static func fits(_ text: String) -> Bool {
+        var budget = Budget()
+        return text.allSatisfy { budget.consume($0) }
+    }
+
+    let pages: [Substring]
+    let canRead: Bool
+    private let blankPages: [Bool]
+
+    init(text: String, readingRuns: [GPTMarkdownPreview.Run]?) {
+        var slices: [Substring] = []
+        var start = text.startIndex
+        var budget = Budget()
+        for index in text.indices {
+            let character = text[index]
+            if !budget.consume(character) {
+                slices.append(text[start..<index])
+                start = index
+                budget = Budget()
+                _ = budget.consume(character)
+            }
+        }
+        slices.append(text[start...])
+        pages = slices
+        // Classify on the serial reader, never rescan the text on a page tap.
+        blankPages = slices.map { page in
+            !page.isEmpty && page.allSatisfy { $0.isWhitespace }
+        }
+        // Never style part of a document. HTML can add breaks during parsing.
+        if slices.count == 1, let runs = readingRuns {
+            var output = Budget()
+            canRead = runs.allSatisfy { run in
+                run.text.allSatisfy { output.consume($0) }
+            }
+        } else {
+            canRead = false
+        }
+    }
+
+    // Status stays outside the selectable source, even for a page of line breaks.
+    func notice(page: Int, kind: String, sourceOnly: Bool, truncated: Bool)
+        -> (visible: String, spoken: String) {
+        if pages[page].isEmpty { return ("空文件", "空文件") }
+        let paged = pages.count > 1
+        let position = "\(page + 1)/\(pages.count)"
+        let warning = truncated ? "已截断，仅显示前 64 KiB 内的完整 UTF-8 文本。" : ""
+        let progress = paged ? "第 \(page + 1) 页，共 \(pages.count) 页。" : ""
+        let blank = blankPages[page]
+        let detail = blank ? "本页仅含空白字符。" : ""
+        let spoken = "\(warning)\(progress)\(detail)\(kind) · 只读"
+        if truncated {
+            if blank {
+                let counter = paged ? "\(position) " : ""
+                return ("已截断·前64KiB \(counter)仅空白", spoken)
+            }
+            return ("已截断 · 前 64 KiB" + (paged ? " · \(position)" : ""), spoken)
+        }
+        if paged {
+            let mode = blank ? "仅空白" : (sourceOnly ? "仅源码" : "只读")
+            return ("\(position) 页 · \(mode)", spoken)
+        }
+        return (blank ? "仅空白" : "\(kind) · 只读", spoken)
     }
 }
