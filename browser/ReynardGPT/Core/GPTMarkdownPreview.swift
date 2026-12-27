@@ -172,6 +172,18 @@ struct GPTPreviewLayout {
         }
     }
 
+    // Only these single-page captions have shorter forms. Never shorten page or truncation notices.
+    static func displayNotice(_ full: String, landscape: Bool, fullHeight: CGFloat, limit: CGFloat) -> String {
+        guard landscape, fullHeight > limit else { return full }
+        switch full {
+        case "Markdown · 链接与图片仅显示文字 · 只读": return "只读 · 链接与图片仅显示文字"
+        case "HTML 含不支持的内容 · 仅源码 · 只读": return "HTML 内容不支持 · 仅源码"
+        case "HTML 超出排版限制 · 仅源码 · 只读": return "HTML 排版超限 · 仅源码"
+        case "文件不可用，或不是有效的 UTF-8 文本": return "文件不可用或非 UTF-8 文本"
+        default: return full
+        }
+    }
+
     // Status stays outside the selectable source, even for a page of line breaks.
     func notice(page: Int, kind: String, sourceOnly: Bool, truncated: Bool)
         -> (visible: String, spoken: String) {
