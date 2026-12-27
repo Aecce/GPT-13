@@ -94,12 +94,12 @@ tools/development/apply-patches.sh
 tools/development/build-gecko.sh
 ```
 
-Create and verify the TrollStore package:
+Record the SHA-256 from a trusted build log separately. Set `TRUSTED_TIPA_SHA256` to that digest before the final static check. Use a dedicated checkout on a writable external volume with `/Volumes/Outside` available.
 
 ```bash
 tools/release/build-reynardgpt.sh
 tools/release/create-reynardgpt-tipa.sh
-tools/release/verify-reynardgpt-tipa.sh
+tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256 "${TRUSTED_TIPA_SHA256:?}"
 ```
 
 The resulting package is written to

@@ -77,12 +77,12 @@ tools/development/apply-patches.sh
 tools/development/build-gecko.sh
 ```
 
-创建并校验 TrollStore 软件包：
+在有可写外置卷和 `/Volumes/Outside` 的专用工作副本操作。单独留存可信构建记录中的 SHA-256，最后一次静态校验前将该摘要填入 `TRUSTED_TIPA_SHA256`。
 
 ```bash
 tools/release/build-reynardgpt.sh
 tools/release/create-reynardgpt-tipa.sh
-tools/release/verify-reynardgpt-tipa.sh
+tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256 "${TRUSTED_TIPA_SHA256:?}"
 ```
 
 生成的软件包位于 `dist/ReynardGPT-TrollStore.tipa`。构建产物不会提交至 Git；可安装
