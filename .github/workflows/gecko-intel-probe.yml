@@ -1,0 +1,28 @@
+name: Intel host to iOS arm64 probe
+'on':
+  push:
+    branches: [validation/ios15]
+    paths: [.github/gecko-intel-request.json]
+permissions:
+  contents: read
+concurrency:
+  group: gpt13-intel-smoke
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.event.repository.private == false && !github.event.deleted && github.ref == 'refs/heads/validation/ios15' && github.run_attempt == 1
+    runs-on: macos-15-intel
+    timeout-minutes: 16
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: false
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify native Intel host and pinned tools, then inspect iOS objects
+        run: python3 -B tools/gecko_ci/intel_probe.py
