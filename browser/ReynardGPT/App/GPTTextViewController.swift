@@ -11,6 +11,8 @@ final class GPTTextViewController: UIViewController {
     private let status = UILabel()
     private let body = UITextView()
     private var session = GPTPreviewSession()
+    private var layout: GPTPreviewLayout?
+    private var page = 0
 
     init(file: URL, fileID: GPTDownloadFileID) {
         self.file = file
@@ -74,6 +76,7 @@ final class GPTTextViewController: UIViewController {
         let fileID = viewer.fileID
         reader.async { [weak viewer] in
             let result = try? GPTTextPreview.read(url, matching: fileID)
+            let layout = result.map { GPTPreviewLayout(text: $0.text, readingRuns: $0.readingRuns) }
             DispatchQueue.main.async { [weak viewer] in
                 defer {
                     GPTTextViewController.reading = false
@@ -86,49 +89,81 @@ final class GPTTextViewController: UIViewController {
                     viewer.clear()
                     return
                 }
-                guard let result else {
+                guard let result, let layout else {
                     viewer.status.text = "文件不可用，或不是有效的 UTF-8 文本"
                     return
                 }
                 guard viewer.session.accept(result, for: token) else { return }
+                viewer.layout = layout
                 viewer.display()
             }
         }
     }
 
     private func display() {
-        guard let result = session.content else { return }
+        guard let result = session.content, let layout else { return }
         let ext = file.pathExtension.lowercased()
         let kind: String
-        if session.showsReading, let runs = result.readingRuns {
+        var sourceOnly = false
+        if layout.canRead, session.showsReading, let runs = result.readingRuns {
             kind = result.html == nil ? "Markdown · 链接与图片仅显示文字" : "HTML 静态阅读 · 无交互"
             body.attributedText = styled(runs)
         } else {
             switch ext {
             case "htm", "html":
+                sourceOnly = !layout.canRead
                 switch result.html {
                 case .overBudget?: kind = "HTML 超出排版限制 · 仅源码"
                 case .unsupported?: kind = "HTML 含不支持的内容 · 仅源码"
+                case .reading(_)? where !layout.canRead: kind = "HTML 超出排版限制 · 仅源码"
                 default: kind = "HTML 源码 · 不执行脚本"
                 }
-            case "md", "markdown": kind = result.markdown == nil ? "Markdown · 仅源码" : "Markdown 源码"
+            case "md", "markdown":
+                sourceOnly = !layout.canRead
+                kind = layout.canRead ? "Markdown 源码" : "Markdown · 仅源码"
             default: kind = "UTF-8"
             }
             // Reset all styles on return from formatted text. Never import HTML.
             let font = ext == "txt" ? UIFont.preferredFont(forTextStyle: .body) : codeFont
-            body.attributedText = NSAttributedString(string: result.text, attributes: [
+            body.attributedText = NSAttributedString(string: String(layout.pages[page]), attributes: [
                 .font: font, .foregroundColor: UIColor.label
             ])
         }
-        if result.readingRuns != nil {
+        let paged = layout.pages.count > 1
+        if paged {
+            // Retain the navigation controls across page changes.
+            if (navigationItem.rightBarButtonItems ?? []).isEmpty {
+                let previous = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain,
+                                               target: self, action: #selector(previousPage))
+                let next = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain,
+                                           target: self, action: #selector(nextPage))
+                previous.accessibilityLabel = "上一页"
+                next.accessibilityLabel = "下一页"
+                previous.accessibilityIdentifier = "preview.previousPage"
+                next.accessibilityIdentifier = "preview.nextPage"
+                navigationItem.rightBarButtonItems = [next, previous]
+            }
+            navigationItem.rightBarButtonItems?.last?.isEnabled = page > 0
+            navigationItem.rightBarButtonItems?.first?.isEnabled = page + 1 < layout.pages.count
+        } else if layout.canRead {
             let button = UIBarButtonItem(title: session.showsReading ? "源码" : "阅读",
                                          style: .plain, target: self, action: #selector(toggleSource))
             button.accessibilityIdentifier = "preview.toggleSource"
             navigationItem.rightBarButtonItem = button
         }
-        status.text = kind + (result.truncated ? " · 已截断，仅显示前 64 KiB 内的完整字符" : " · 只读")
-        if result.text.isEmpty { status.text = "空文件" }
+        let notice = layout.notice(page: page, kind: kind, sourceOnly: sourceOnly, truncated: result.truncated)
+        status.text = notice.visible
+        status.accessibilityLabel = notice.spoken
         body.setContentOffset(.zero, animated: false)
+    }
+
+    @objc private func previousPage() { showPage(page - 1) }
+    @objc private func nextPage() { showPage(page + 1) }
+
+    private func showPage(_ index: Int) {
+        guard let layout, layout.pages.indices.contains(index) else { return }
+        page = index
+        display()
     }
 
     @objc private func toggleSource() {
@@ -190,7 +225,10 @@ final class GPTTextViewController: UIViewController {
     private func clear() {
         if Self.pending === self { Self.pending = nil }
         session.clear()
-        navigationItem.rightBarButtonItem = nil
+        layout = nil
+        page = 0
+        navigationItem.rightBarButtonItems = nil
+        status.accessibilityLabel = nil
         body.attributedText = nil
         status.text = nil
     }
