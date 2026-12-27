@@ -5,9 +5,9 @@
 ## 操作顺序
 
 1. 离线复查 python3 -B tools/gecko_ci/test_intel_probe.py 和 python3 -B tools/gecko_ci/test_driver.py。测试机需要 PyYAML、Git、Bash 和 zstd。
-2. 如获准，在公开仓库 validation/ios15 上先提交探针文件。该提交刻意不含触发文件。审查后仅以一个非合并提交新增 .github/gecko-intel-request.json，单独 push，使用下面的精确 UTF-8 字节（结尾一个 LF）。不要触碰 ARM 的 .github/gecko-ci-request.json。
+2. 如获准，在公开仓库 validation/ios15 上先提交修复补丁，保持原请求内容。审查后仅以一个非合并提交更新 .github/gecko-intel-request.json，单独 push，使用下面的精确 UTF-8 字节（结尾一个 LF）。不要触碰 ARM 的 .github/gecko-ci-request.json。
 
-       {"stage":"intel-smoke","revision":"c178247e1dfea52241a6b18b18cf3a00f8da935c"}
+       {"stage":"intel-smoke","revision":"c178247e1dfea52241a6b18b18cf3a00f8da935c","attempt":2}
 
 3. 只允许 macos-15-intel 标准托管机首次执行，作业最多 16 分钟，排队时间另计。核对事件、原生 Intel、Xcode 16.4 16F6、iOS SDK 18.5、macOS SDK 15.5、上游补丁锁和 40 GiB 空间。只查询远程 Firefox 标签，不下载 Firefox。此后才下载工具，要求安装后尚余 34 GiB。前一次 104 GiB 的读数无法保证后续机器相同。
 4. 校验归档字节数和完整 SHA-256 后才解压。检查 x86_64 主机切片和实际程序版本，安装 Rust 1.94.1-x86_64-apple-darwin 的最小集与 aarch64-apple-ios 标准库。检查 C 对象、Rust 对象、设备 SDK 动态库的 Mach-O 头和 LC_BUILD_VERSION，另用 lipo 和 otool 复核。C++ 仅做 XPC 兼容性语法检查。没有设备运行、发布、签名身份或应用产物。

@@ -33,7 +33,7 @@ LOCK = {
     'browser/Scripts/AddGecko.sh': 'b57339b2d37ac6b436956e4d88fb128d2d10e886',
     'LICENSE': 'f288702d2fa16d3cdf0035b15a9fcbc552cd88e7',
     'LICENSE.firefox': 'd0a1fa1482eea82e19510e7920cbe3a03e41f691',
-    'NOTICE.md': '10ad5779321fb31cf385ed977bfc324c1a5a9d43',
+    'NOTICE.md': '75150e5f8c177949bd8abd16abce8f15b34a272f',
 }
 TC = 'https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/'
 TOOLS = {
@@ -154,7 +154,7 @@ def tools():
             (WORK/'tool.tar').unlink()
         dest.unlink()
     for binary in (CLANG,CLANG.parent/'clang++',NODE):
-        run('lipo','-verify_arch','arm64',binary)
+        run('lipo',binary,'-verify_arch','arm64')
     compiler = read(CLANG,'--version')
     node = read(NODE,'-v')
     require(re.search(r'clang version 21\.',compiler) and 'arm64' in compiler.replace('aarch64','arm64'),

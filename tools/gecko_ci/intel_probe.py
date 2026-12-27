@@ -24,7 +24,8 @@ TOOLS = {
              '2b6a263c457679cd2d7d5209813b84b9bd8f470d7238a00fb3ee9bc1fd5bd7e5'),
 }
 # Match the exact canonical request. No environment, URL or shell fields from JSON.
-BODY = b'{"stage":"intel-smoke","revision":"c178247e1dfea52241a6b18b18cf3a00f8da935c"}\n'
+FIRST_REQUEST_BLOB = '1c914a4b923b30adda3f27fb072753df92f0a3a7'
+BODY = b'{"stage":"intel-smoke","revision":"c178247e1dfea52241a6b18b18cf3a00f8da935c","attempt":2}\n'
 
 
 def request():
@@ -40,6 +41,8 @@ def request():
     require(read('git','rev-list','--parents','-n','1','HEAD').split()==[event['after'],event['before']]
             and read('git','diff','--no-renames','--name-only','HEAD^1','HEAD','--')==REQUEST,
             'Use a single request-only commit after reviewing the probe')
+    require(read('git','rev-parse','HEAD^1:'+REQUEST)==FIRST_REQUEST_BLOB,
+            'Expected the original Intel request in the parent commit')
     p = Path(REQUEST)
     require(not p.is_symlink() and p.is_file() and p.stat().st_size==len(BODY)
             and p.read_bytes()==BODY and json.loads(BODY)['revision']==arm.REV
@@ -89,7 +92,7 @@ def tools(base):
     clang = fetch(base,'clang')
     node = fetch(base,'node')
     for tool in (clang,clang.parent/'clang++',node):
-        run('lipo','-verify_arch','x86_64',tool)
+        run('lipo',tool,'-verify_arch','x86_64')
     compiler = read(clang,'--version')
     require(re.search(r'\bclang version 21\.1\.8\b',compiler)
             and read(clang,'-dumpmachine').startswith(HOST), 'Expected native Mozilla Clang 21.1.8')
