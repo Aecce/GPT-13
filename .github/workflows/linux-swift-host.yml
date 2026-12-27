@@ -4,6 +4,7 @@ name: Linux Swift host tests
     branches: [validation/ios15, validation/swift-linux]
     paths:
       - .github/workflows/linux-swift-host.yml
+      - .github/workflows/ios15-offline.yml
       - tools/linux-ci/validate-swift.sh
       - browser/ReynardGPT/Core/GPTNavigationPolicy.swift
       - browser/ReynardGPT/Core/GPTUserAgentPolicy.swift

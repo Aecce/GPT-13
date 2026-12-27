@@ -1,11 +1,12 @@
-name: iOS 15 and 13 preview, host tests and XcodeGen
+name: iOS 15 and 13 native Swift checks, host tests and XcodeGen
 'on':
   push:
     branches: [validation/ios15]
     paths:
-      - browser/ReynardGPT/**
-      - browser/ReynardGPT.xcodeproj/**
-      - browser/project-reynardgpt.yml
+      - browser/**
+      - engine/firefox
+      - patches/widget/uikit/**
+      - patches/toolkit/xre/**
       - tests/**
       - tools/tests/**
       - .github/workflows/macos-validation.yml
@@ -29,5 +30,13 @@ jobs:
             browser
             tests
             tools/tests
+            patches/widget/uikit
+            patches/toolkit/xre
       - name: Verify preview and generated project without building Gecko
         run: bash tools/tests/validate-macos.sh .
+      - name: Check delegate bindings and native Swift sources without linking Gecko
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/check-gecko-delegates.py
+          python3 -B tests/typecheck-native-app.py --fetch

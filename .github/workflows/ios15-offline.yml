@@ -1,0 +1,58 @@
+name: iOS 15 offline acceptance
+'on':
+  push:
+    branches: [validation/ios15]
+    paths:
+      - .github/workflows/ios15-offline.yml
+      - .github/workflows/macos-validation.yml
+      - .github/workflows/gecko-*.yml
+      - .gitmodules
+      - LICENSE
+      - LICENSE.firefox
+      - NOTICE.md
+      - browser/**
+      - engine/firefox
+      - engine/release.txt
+      - patches/**
+      - tests/**
+      - tools/development/apply-patches.sh
+      - tools/development/build-gecko.sh
+      - tools/gecko_ci/**
+      - tools/release/**
+      - tools/tests/**
+permissions:
+  contents: read
+jobs:
+  contracts:
+    if: github.event.repository.private == false && !github.event.deleted && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 python3-yaml zip zstd zsh
+      - name: Check source locks, callbacks, diagnostic page and release fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          command -v clang ld64.lld zip zstd zsh node
+          /usr/bin/python3 -B tools/gecko_ci/driver.py audit
+          /usr/bin/python3 -B tools/gecko_ci/test_driver.py
+          /usr/bin/python3 -B tools/gecko_ci/test_intel_probe.py
+          /usr/bin/python3 -B tools/gecko_ci/test_intel_configure.py
+          /usr/bin/python3 -B tools/gecko_ci/test_intel_build.py
+          /usr/bin/python3 -B tools/gecko_ci/test_intel_download_guard.py
+          /usr/bin/python3 -B tools/gecko_ci/test_download_listener.py
+          /usr/bin/python3 -B tools/tests/test-mac-gate.py
+          /usr/bin/python3 -B tools/tests/test-local-patches.py
+          /usr/bin/python3 -B tests/check-gecko-delegates.py
+          /usr/bin/python3 -B tests/test-native-inputs.py
+          node tests/check-ime-diagnostic.js
+          /usr/bin/python3 -I -B tools/release/test_verify_reynardgpt.py --require-llvm -v
