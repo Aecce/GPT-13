@@ -48,7 +48,34 @@ enum GPTTextPreviewTests {
         try testMarkdown(in: dir)
         try testHTML(in: dir)
         try testLayoutPressure(in: dir)
+        testCompactNotices()
         print("GPTTextPreview tests passed")
+    }
+
+    private static func testCompactNotices() {
+        let single = GPTPreviewLayout(text: "中🍊", readingRuns: nil)
+        let cases = [
+            ("Markdown · 链接与图片仅显示文字 · 只读", "只读 · 链接与图片仅显示文字"),
+            ("HTML 含不支持的内容 · 仅源码 · 只读", "HTML 内容不支持 · 仅源码"),
+            ("HTML 超出排版限制 · 仅源码 · 只读", "HTML 排版超限 · 仅源码"),
+            ("文件不可用，或不是有效的 UTF-8 文本", "文件不可用或非 UTF-8 文本")
+        ]
+        for (full, short) in cases {
+            func visible(_ height: CGFloat, landscape: Bool = true) -> String {
+                GPTPreviewLayout.displayNotice(full, landscape: landscape, fullHeight: height, limit: 80)
+            }
+            precondition(visible(80) == full && visible(106) == short)
+            precondition(visible(106, landscape: false) == full && visible(53) == full)
+            if full.hasSuffix(" · 只读") {
+                let kind = String(full.dropLast(" · 只读".count))
+                let notice = single.notice(page: 0, kind: kind, sourceOnly: !single.canRead, truncated: false)
+                precondition(notice.visible == full && notice.spoken == full)
+            }
+        }
+        for text in ["129/129 页 · 仅源码", "2/2 页 · 仅空白", "已截断 · 前 64 KiB · 1/6",
+                     "已截断·前64KiB 129/129 仅空白", "空文件", "仅空白", "UTF-8 · 只读"] {
+            precondition(GPTPreviewLayout.displayNotice(text, landscape: true, fullHeight: 106, limit: 80) == text)
+        }
     }
 
     // Exercise the same bounded reader as the viewer. Report host-only times
@@ -72,6 +99,8 @@ enum GPTTextPreviewTests {
             })
             return layout
         }
+
+        try testSelectionRanges(read: read, checkedLayout: checkedLayout)
 
         // Exercise both long single lines and large counts of short source lines.
         for (source, pages) in [("", 1), (String(repeating: "A", count: 65536), 6),
@@ -164,6 +193,64 @@ enum GPTTextPreviewTests {
             precondition(result.markdown == nil && !layout.canRead && layout.pages.count > 1)
             print("Host fixture \(kind): input=\(source.utf8.count) source pages=\(layout.pages.count)",
                   "file+read(s)=\(elapsed)")
+        }
+    }
+
+    private static func testSelectionRanges(
+        read: (String, String) throws -> GPTTextPreview,
+        checkedLayout: (GPTTextPreview) -> GPTPreviewLayout
+    ) throws {
+        // NSText APIs use UTF-16 ranges. Check exact source bytes, including a
+        // decomposed accent, across page boundaries and style changes. UIKit
+        // selection handles and focus still need a separate interaction test.
+        func checkSpan(_ text: String, after prefix: String, matches value: String) {
+            let selection = NSRange(location: prefix.utf16.count, length: value.utf16.count)
+            guard let span = Range(selection, in: text) else { preconditionFailure("Invalid text range") }
+            precondition(text[..<span.lowerBound].utf8.elementsEqual(prefix.utf8))
+            precondition(text[span].utf8.elementsEqual(value.utf8))
+            precondition((text as NSString).substring(with: selection).utf8.elementsEqual(value.utf8))
+        }
+        let marker = "中e\u{301}🍊"
+        let lead = "👩🏾‍💻 "
+        let pagePrefix = String(repeating: "a", count: 24 * 512 - marker.count)
+        let paged = try read(pagePrefix + marker + lead + "尾", "txt")
+        let plainPages = checkedLayout(paged)
+        precondition(plainPages.pages.count == 2 && !plainPages.canRead)
+        for index in [0, 1, 0] {
+            let page = String(plainPages.pages[index])
+            checkSpan(page, after: index == 0 ? pagePrefix : lead, matches: index == 0 ? marker : "尾")
+            let info = plainPages.notice(page: index, kind: "UTF-8", sourceOnly: false, truncated: false)
+            precondition(info.visible == "\(index + 1)/2 页 · 只读")
+            precondition(info.spoken == "第 \(index + 1) 页，共 2 页。UTF-8 · 只读")
+        }
+
+        let formats = [
+            ("md", "## ", "**中**`e\u{301}`🍊", ""),
+            ("html", "<p>", "<strong>中</strong><code>e&#769;</code>&#x1F34A;", "</p>")
+        ]
+        for (ext, opening, marked, closing) in formats {
+            let source = opening + lead + marked + closing
+            let result = try read(source, ext)
+            let layout = checkedLayout(result)
+            precondition(layout.canRead && layout.pages.count == 1)
+            var session = GPTPreviewSession()
+            session.begin()
+            guard let token = session.request else { preconditionFailure() }
+            precondition(session.accept(result, for: token))
+            for _ in 0..<2 {
+                guard session.showsReading, let runs = session.content?.readingRuns else {
+                    preconditionFailure("Reading mode lost its content")
+                }
+                precondition(runs.contains { $0.style == .strong } && runs.contains { $0.style == .inlineCode })
+                checkSpan(runs.map(\.text).joined(), after: lead, matches: marker)
+                session.toggleSource()
+                precondition(!session.showsReading && session.request == token)
+                precondition(session.content?.text.utf8.elementsEqual(source.utf8) == true)
+                checkSpan(String(layout.pages[0]), after: opening + lead, matches: marked)
+                session.toggleSource()
+            }
+            session.clear()
+            precondition(!session.accept(result, for: token))
         }
     }
 
