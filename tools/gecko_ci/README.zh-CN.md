@@ -5,9 +5,15 @@
     python3 tools/gecko_ci/driver.py audit
     python3 -B tools/gecko_ci/test_driver.py
 
+## 先验证原生界面
+
+应用改动在 validation/ios15 上由 macos-validation.yml 检查。独立运行 bash tools/tests/validate-macos.sh . 可复现。此入口需要 Xcode 16.4、iPhoneOS SDK 18.5、Python 3.9+ 和可读取 XcodeGen 2.49.1 的网络。它检查 iOS 15.0 与 13.0 两套 arm64 预览类型、应用语法和临时生成的工程。没有 GeckoView 的界面依赖无法通过此入口做完整类型检查。不会签名或触发 Gecko 阶段。
+
+引擎阶段另行选择。只改请求文件为 {"stage":"inspect","expected":"","archive":""} 可检查 ARM64、补丁、SDK、40 GiB 空间门槛及远端标签。通过后另一次独立提交才选择 preflight 下载工具。inspect 不产生编译指纹。工具下载按临时机器重新校验，未引入常驻缓存。
+
 ## 运行前必须确认
 
-- 只考虑受信的公开仓库、标准 GitHub 托管 macos-15 ARM64、零额外付费的缓存设置。不要开通更高缓存配额。若无法确认免费额度，停在 preflight。此草案没有推送、创建运行或更改计费设置。只监听 validation/ios15 的 .github/gecko-ci-request.json 变动，不依赖默认分支。已有 macos-validation.yml 在 validation/ios15 收到 push 时会另外触发 Intel 测试，发布补丁前单独评估。
+- 只考虑受信的公开仓库、标准 GitHub 托管 macos-15 ARM64、零额外付费的缓存设置。不要开通更高缓存配额。若无法确认免费额度，停在 preflight。此草案没有推送、创建运行或更改计费设置。只监听 validation/ios15 的 .github/gecko-ci-request.json 变动，不依赖默认分支。单独提交请求文件不会启动 Intel 门禁。
 - 先看实际可用空间。GitHub 规格列出 3 核 M1、7 GB 内存、14 GB SSD，单作业最多 6 小时。本草案引擎门槛为初始 40 GiB，安装工具后 34 GiB，编译期间留 11 GiB。仅恢复 dist 进行应用验证时分别要求 14 和 8 GiB。阈值是保守估计，未实测。标准镜像很可能没有足够磁盘。此时停止，不删除 Xcode、模拟器或其他文件，不用 Intel 替代，不转付费机器。运行器排队时间不受 job timeout 保证。
 - 只接受公开仓库指定分支的首次 push 运行，不自动推进或重试。要求原生 ARM64、Xcode 16.4 16F6、iOS 18.5/macOS 15.5 SDK、缓存的原生 Python 3.12。预检确认空间后才下载锁定的 Mozilla macosx64-aarch64 Clang 21、Node 22 和 XcodeGen 2.49.1，校验 SHA-256；rustup 安装 1.94.1 和 aarch64-apple-ios 标准库。锁定的 Taskcluster 产物有过期时间，若不可用必须复核来源和摘要，不静默改用 latest。工具链取自公开元数据，原作者没有公开完整二进制构建清单，不能证明与其机器逐字节相同。
 - 仓库保留所有许可证和原始构建脚本。工作在临时 checkout 的 .gecko-ci/ 与 .handoff/ 内。只读校验原脚本、工程规范、许可和补丁，独立生成标准 jemalloc、iOS 13.0 最低目标的 mozconfig（兼容 iOS 15），按原仓库限制 Rust LTO，C++ 两个任务，Cargo 一个任务。无签名权限、设备、账号、私有接口、发布与安装步骤。主仓库的外置卷保护不变。

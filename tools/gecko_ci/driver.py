@@ -44,7 +44,7 @@ TOOLS = {
     'xcodegen.zip': ('https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip',
                       '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'),
 }
-MODE = {'preflight':'', 'compile':'', 'resume2':'cp1', 'resume3':'cp2',
+MODE = {'inspect':'', 'preflight':'', 'compile':'', 'resume2':'cp1', 'resume3':'cp2',
         'link':'dist', 'bundle':'dist'}
 MOZ = """ac_add_options --enable-application=mobile/ios
 ac_add_options --target=aarch64-apple-ios
@@ -106,7 +106,7 @@ def validhex(s):
 
 def check_inputs(stage, expected, archive):
     require(stage in MODE, 'Unknown stage')
-    require((expected == '' if stage == 'preflight' else validhex(expected)),
+    require((expected == '' if stage in ('inspect','preflight') else validhex(expected)),
             'Use a successful preflight fingerprint for this branch')
     require(validhex(archive) if MODE[stage] else archive == '',
             'Provide a trusted prior archive SHA256 only for resume/link/bundle')
@@ -231,6 +231,9 @@ def gate():
     refs = read('git','ls-remote','--exit-code',URL,'refs/tags/'+TAG,'refs/tags/'+TAG+'^{}')
     refs = {r:v for v,r in (s.split() for s in refs.splitlines())}
     require(refs.get('refs/tags/'+TAG+'^{}',refs.get('refs/tags/'+TAG))==REV, 'Remote tag moved')
+    if STAGE=='inspect':
+        print('Source metadata, SDK and free space passed. No engine tools, source checkout or compile.')
+        return
     versions.update(tools())
     project()
     smoke = WORK/'check.cpp'

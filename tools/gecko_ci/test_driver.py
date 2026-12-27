@@ -19,7 +19,7 @@ class TestCI(unittest.TestCase):
         self.assertEqual(doc['on'], {'push':{'branches':['validation/ios15'],
                                                'paths':['.github/gecko-ci-request.json']}})
         self.assertNotIn('inputs.stage',str(doc))
-        self.assertEqual(d.parse_request(Path(d.REQUEST).read_bytes())['stage'],'preflight')
+        self.assertIn(d.parse_request(Path(d.REQUEST).read_bytes())['stage'],d.MODE)
         self.assertEqual(doc['permissions'],{'contents':'read','actions':'read'})
         job = doc['jobs']['validate']
         self.assertEqual(job['runs-on'],'macos-15')
@@ -80,21 +80,29 @@ class TestCI(unittest.TestCase):
                 if not ok:
                     self.assertEqual(out.read_text()+outputs.read_text(),'')
                 return p
-            run_request(d.ROOT,True)
+            # HEAD may be an unrelated app commit. Create the exact request in a disposable clone.
+            checkout = root/'checkout'
+            sp.run(['git','clone','--quiet','--no-hardlinks','--no-local',str(d.ROOT),checkout],check=True)
+            request = checkout/d.REQUEST
+            request.write_text(json.dumps(dict(stage='preflight', expected='', archive=''))+
+                               ('\n' if request.read_text().endswith('\n\n') else '\n\n'))
+            sp.run(['git','-c','user.email=test@example.invalid','-c','user.name=Test',
+                    'commit','-qm','preflight','--',d.REQUEST],cwd=checkout,check=True)
+            run_request(checkout,True)
             self.assertRegex(out.read_text(),r'^STAGE=preflight\nEXPECTED=\nARCHIVE=\nSTARTED=\d+\n$')
             self.assertEqual(outputs.read_text(),'stage=preflight\n')
             env.update(dict(line.split('=',1) for line in out.read_text().splitlines()))
-            p=sp.run(cmd+['gate'],env=env,capture_output=True,text=True)
+            p=sp.run(cmd+['gate'],cwd=checkout,env=env,capture_output=True,text=True)
             self.assertIn('Native macos-15 ARM64 required',p.stderr)
             self.assertNotIn('curl ',p.stdout)
-            self.assertFalse(d.WORK.exists())
+            self.assertFalse((checkout/'.gecko-ci').exists())
             for overrides in ({'GITHUB_REF':'refs/heads/main'},{'GITHUB_EVENT_NAME':'workflow_dispatch'},
                               {'GITHUB_RUN_ATTEMPT':'2'}):
-                run_request(d.ROOT,False,overrides)
-            run_request(d.ROOT,False,changes={'ref':'refs/heads/main'})
-            run_request(d.ROOT,False,changes={'deleted':True})
-            run_request(d.ROOT,True)
-            p=sp.run(cmd+['compile'],env=dict(env,STAGE='compile'),capture_output=True,text=True)
+                run_request(checkout,False,overrides)
+            run_request(checkout,False,changes={'ref':'refs/heads/main'})
+            run_request(checkout,False,changes={'deleted':True})
+            run_request(checkout,True)
+            p=sp.run(cmd+['compile'],cwd=checkout,env=dict(env,STAGE='compile'),capture_output=True,text=True)
             self.assertIn('does not match committed request',p.stderr)
             repo=root/'fixture'
             repo.mkdir()
@@ -137,10 +145,38 @@ class TestCI(unittest.TestCase):
             with self.assertRaises(sp.CalledProcessError):
                 d.patches(tree,adds[:1])
 
+    def test_inspect_does_not_fetch(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)/'empty'
+            sdk = Path(td)/'sdk'
+            (sdk/'usr/include/xpc').mkdir(parents=True)
+            (sdk/'usr/include/xpc/xpc.h').touch()
+            def simulate(*args,**kwargs):
+                if args[0]=='xcodebuild': return 'Xcode 16.4\nBuild version 16F6'
+                if args[0]=='sysctl': return '1'
+                if args[0]=='git':
+                    self.assertEqual(args[1],'ls-remote')
+                    return d.REV+' refs/tags/'+d.TAG
+                if args[-1]=='--show-sdk-path': return str(sdk)
+                return {'iphoneos':'18.5','macosx':'15.5'}[args[2]]
+            with patch.multiple(d,WORK=work,STAGE='inspect',read=simulate), \
+                 patch.dict(d.ENV,RUNNER_ARCH='ARM64',RUSTUP_TOOLCHAIN='1.94.1',EXPECTED='',ARCHIVE=''), \
+                 patch.object(d.sys,'version_info',(3,12)),patch.object(d,'sources',return_value={}), \
+                 patch.object(d,'prepare_patches'),patch.object(d,'tools') as tools, \
+                 patch.object(d.platform,'system',return_value='Darwin'), \
+                 patch.object(d.platform,'machine',return_value='arm64'), \
+                 patch.object(d.shutil,'which',return_value=True),patch.object(d.shutil,'disk_usage') as disk:
+                disk.return_value.free=14*d.GIB
+                with self.assertRaisesRegex(SystemExit,'Insufficient'):
+                    d.gate()
+                disk.return_value.free=41*d.GIB
+                d.gate()
+                tools.assert_not_called()
+
     def test_inputs(self):
         good='a'*64
         for mode,kind in d.MODE.items():
-            d.check_inputs(mode, '' if mode=='preflight' else good,good if kind else '')
+            d.check_inputs(mode, '' if mode in ('inspect','preflight') else good,good if kind else '')
         for args in [('resume2',good,''), ('compile','',''), ('preflight','',good),('link',good,'../a')]:
             with self.assertRaises(SystemExit):
                 d.check_inputs(*args)
