@@ -1,0 +1,107 @@
+# 构建与持续集成
+
+[首页](Home.md) · [架构](Architecture.md) · [测试与发布](Testing-and-Release.md) · [开发任务](Roadmap.md)
+
+## 复现已有检查
+
+在新的工作目录克隆仓库，之后的命令都从仓库根目录运行。下列检查无需初始化大型 Firefox 子模块。要对照日志，先检出相应提交。要测试新的候选版本，改用该版本的完整提交号并另存结果。
+
+```bash
+git clone --branch validation/ios15 --single-branch https://github.com/Aecce/GPT-13.git
+cd GPT-13
+git checkout --detach 48379d1e0a0cb4bc3c6b72b1f70754b65e3baf92
+git rev-parse HEAD
+git status --porcelain
+```
+
+[Linux 脚本](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/linux-ci/validate-swift.sh)需要可执行的 `swiftc`，使用 Swift 5 语言模式编译并运行三组主机测试。
+
+```bash
+bash tools/linux-ci/validate-swift.sh
+```
+
+[macOS 脚本](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/tests/validate-macos.sh)使用同一提交和测试。另需 Xcode 16.4（16F6）、iPhoneOS SDK 18.5、Python 3.9+、至少 512 MiB 临时空间及下载 [XcodeGen 2.49.1](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.1) 的网络。脚本先校验归档 SHA-256，再在临时目录生成工程。`DEVELOPER_DIR` 按实际安装位置设置。
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+bash tools/tests/validate-macos.sh .
+```
+
+只做[预览及查看器的 iOS 类型检查](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/tests/typecheck-text-preview.sh)时，可在同一 Mac 环境运行 `bash tools/tests/typecheck-text-preview.sh`。单独执行这条命令会跳过主机测试、应用语法和工程检查。
+
+### 在 Linux 上检查 CI 脚本
+
+以下命令切换到包含 Intel 探针修复的提交。使用完整 Git 工作副本，保持 `git status --porcelain` 无输出。离线测试另需 Python 3、PyYAML、Git、Bash、tar 和 zstd。
+
+```bash
+git checkout --detach f0d12d906958984e0ca078d45fba69cae9334f2c
+git rev-parse HEAD
+git status --porcelain
+python3 -B tools/gecko_ci/driver.py audit
+python3 -B tools/tests/test-mac-gate.py
+python3 -B tools/gecko_ci/test_driver.py
+python3 -B tools/gecko_ci/test_intel_probe.py
+```
+
+`audit` 校验锁定输入、314 个补丁的内容摘要和补丁头。测试分别有 3、9、8 项，使用临时仓库、样本和模拟工具。`test_patches` 故意重复应用已新增的文件，单次 `already exists in index` 是预期的拒绝。仍须检查三组最终均为 `OK` 且退出码为零。这里没有对真实 Firefox 源码应用全部补丁。
+
+## 哪些作业确实运行过
+
+| 公开作业与提交 | 已核对的环境 | 证据范围 |
+| --- | --- | --- |
+| [Linux 52048982441](https://github.com/Aecce/GPT-13/actions/runs/52048982441/job/160935247001) · [`48379d1`](https://github.com/Aecce/GPT-13/commit/48379d1e0a0cb4bc3c6b72b1f70754b65e3baf92) | `ubuntu-24.04`，Ubuntu 24.04.5，Swift 6.4.3 | 导航与恢复、预览、下载三组主机测试通过 |
+| [Mac 52048982432](https://github.com/Aecce/GPT-13/actions/runs/52048982432/job/160935246917) · [`48379d1`](https://github.com/Aecce/GPT-13/commit/48379d1e0a0cb4bc3c6b72b1f70754b65e3baf92) | `macos-15-intel`，macOS 15.8.3，Xcode 16.4（16F6），Apple Swift 6.1.2，iPhoneOS SDK 18.5，macOS SDK 15.5，XcodeGen 2.49.1 | 三组主机测试、`arm64-apple-ios15.0` 和 `arm64-apple-ios13.0` 预览类型检查、应用 Swift 语法解析、三个 Release 目标的工程检查通过。没有链接应用 |
+| [Intel 52052833143](https://github.com/Aecce/GPT-13/actions/runs/52052833143/job/160947684364) · [`f0d12d9`](https://github.com/Aecce/GPT-13/commit/f0d12d906958984e0ca078d45fba69cae9334f2c) | 原生 `x86_64-apple-darwin`，同版 Xcode 和 SDK，Mozilla Clang 21.1.8、Node 22.16.0、Rust / Cargo 1.94.1，目标 `aarch64-apple-ios` | C 和 Rust 对象经设备 SDK 链接为 `libProbe.dylib`，三者均核实 arm64、iOS 设备平台和 `minos 13.0`。C++ 只做 XPC 头语法检查。未检出或配置 Firefox |
+| [ARM 52050071485](https://github.com/Aecce/GPT-13/actions/runs/52050071485) · [`618f330`](https://github.com/Aecce/GPT-13/commit/618f33011219ecdc25f4e9a7e5ee936dc1b6ad1f) | 申请 `macos-15`，实际环境未知 | 工作流结果 `failure`，[`validate` 作业](https://github.com/Aecce/GPT-13/actions/runs/52050071485/job/160938762117)为 `cancelled`，无步骤记录。没有空间或编译结论 |
+
+[两次成功提交之间的差异](https://github.com/Aecce/GPT-13/compare/48379d1e0a0cb4bc3c6b72b1f70754b65e3baf92...f0d12d906958984e0ca078d45fba69cae9334f2c)涉及探针、CI 请求、归属及文档等。历史通过记录不能代替后续候选提交的回归测试。`13.0` 是部署目标，`18.5` 是构建用的 SDK，Touch7 验收系统为 `15.8.8`。
+
+## 触发方式和费用边界
+
+公开仓库使用标准 GitHub 托管 runner，计算时间免费，存储和缓存另有上限。不要开启付费机器或提高付费额度。额度、主机类型或可用磁盘无法确认时，停止相应阶段。参阅 [GitHub 标准 runner 规格](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)及 [Actions 限制](https://docs.github.com/en/actions/reference/limits)。
+
+| 工作流 | 在 `validation/ios15` 的触发条件 | 作业上限 |
+| --- | --- | --- |
+| [Linux](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/.github/workflows/linux-swift-host.yml) | 指定 Core 源文件、测试、验证脚本或对应工作流的推送。还监听 `validation/swift-linux` | 8 分钟 |
+| [Mac](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/.github/workflows/macos-validation.yml) | 应用、工程、测试或对应工作流等指定路径的推送，限首次运行 | 10 分钟 |
+| [Intel 探针](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/.github/workflows/gecko-intel-probe.yml) | 仅 `.github/gecko-intel-request.json` 变更，并由[探针](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/gecko_ci/intel_probe.py)校验父提交和请求字节 | 16 分钟 |
+| [ARM 引擎](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/.github/workflows/gecko-manual.yml) | 监听 `.github/gecko-ci-request.json` 变更，由[驱动](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/gecko_ci/driver.py)复核首次推送事件和当前提交 | 350 分钟 |
+
+单改 Wiki 不会触发上表作业。后两项需要分别审核和提交请求，不能通过重跑旧作业推进。Intel 的 `attempt=2` 属于已完成的那次请求，诊断指纹不能作为 ARM 的输入。Intel 和 ARM 的 Clang 与 Node 归档分别锁定。托管作业最多执行 6 小时，排队另计。
+
+## 从源码锁到链接
+
+下表描述 [`f0d12d9` 的 ARM 驱动](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/gecko_ci/driver.py)如何工作。各阶段仍待在真实 ARM runner 验证。驱动锁定 [`FIREFOX_153_0_4_RELEASE`](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/engine/release.txt) 对应的 [`c178247e1dfea52241a6b18b18cf3a00f8da935c`](https://github.com/mozilla-firefox/firefox/commit/c178247e1dfea52241a6b18b18cf3a00f8da935c) 和 [314 个补丁](https://github.com/Aecce/GPT-13/tree/f0d12d906958984e0ca078d45fba69cae9334f2c/patches)。它仅在临时副本中修正两条 `GeckoEditableSupport` 补丁路径，编译时才检查并应用完整补丁集。
+
+请求字段为 `stage`、`expected`、`archive`。前两阶段的后两字段均为空字符串。其余阶段的 `expected` 必须等于同环境预检产生的指纹，`archive` 按表填写。每个阶段单独审核，建议请求文件独立成一次非合并提交并单独推送。驱动对 `preflight` 以外的阶段强制这一限制。没有自动递进。
+
+| `stage` | `archive` 输入 | 可接受的结果 |
+| --- | --- | --- |
+| `inspect` | 空 | 检查 ARM 主机、SDK、源码锁、空间及远端标签，不取引擎和工具，无指纹 |
+| `preflight` | 空 | 校验锁定工具、XcodeGen 工程和 C++ / Rust 探针，输出环境指纹。未检出 Firefox |
+| `compile` | 空 | 浅取固定 Firefox、应用补丁、执行 `mach build`。完成后检查 `dist`，超时且安全停止时才可保存 `cp1` |
+| `resume2` | `cp1` 的 SHA-256 | 校验并恢复后继续编译，得到 `dist` 或第二个检查点 `cp2` |
+| `resume3` | `cp2` 的 SHA-256 | 最后一段，只接受完整 `dist`。未完成则停止 |
+| `link` | `dist` 的 SHA-256 | 检查 XUL、动态库、头文件和主题，链接并核对未签名的应用、GeckoView 和 Helper |
+| `bundle` | `dist` 的 SHA-256 | 重新链接，临时打包诊断 tar。运行时资源与应用分开放置，作业结束后丢弃 |
+
+**`cp1` 和 `cp2` 只表示编译进度。** 成功执行 `mach build` 并通过 `dist_check` 才能记录引擎产物。完整 `configure` 要以真实配置日志及生成的 host、target、SDK 为证。此版 ARM 驱动中没有独立的 `configure` 请求阶段。链接时临时工程移除了 `AddGecko.sh` 复制和签名步骤。无签名链接或诊断 tar 均不能安装。
+
+- ARM 流程要求原生 Python 3.12、Xcode 16.4（16F6）、iPhoneOS 18.5 和 macOS 15.5 SDK，预检另校验锁定的 ARM Clang 21、Node 22、Rust 1.94.1 和 XcodeGen 2.49.1。工具归档过期或摘要不符时停止。
+- 引擎阶段要求起始 40 GiB、工具就绪后 34 GiB，编译中保留 11 GiB。`link` / `bundle` 的前两处门槛为 14 / 8 GiB。Intel 探针见到的 104.5 / 102.2 GiB 只属于该次机器。不要删除 SDK 或其他文件来满足门槛。
+- 每段从请求记录时间起最多约 280 分钟用于准备和编译。编译报错、磁盘不足或未能干净停止时不保存续编点。单个压缩包最多 8 GiB，已有缓存与新包之和必须 ≤ 9,000,000,000 字节。只接收受信分支上已保存且精确查到的键，核对指纹、种类和 SHA-256 后恢复。缺失或不符即停止。
+
+## 本地发行脚本的前提
+
+[README 中的本地构建步骤](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/README.zh-CN.md)另需完整子模块、适配的 Apple Silicon 工具链、XcodeGen 和 `ldid`。`build-gecko.sh` 要求可写的 `/Volumes/Outside`，应用归档及制包脚本要求仓库位于可写外置卷。[原始补丁脚本](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/development/apply-patches.sh)与 CI 的临时路径修正流程不同。**本分支尚未完成端到端验证。** 以下命令只供符合上述条件的专用副本使用。每步都要确认成功，出现冲突时停止，不沿用旧产物。
+
+```bash
+tools/development/update-gecko.sh
+tools/development/apply-patches.sh
+tools/development/build-gecko.sh
+tools/release/build-reynardgpt.sh
+tools/release/create-reynardgpt-tipa.sh
+tools/release/verify-reynardgpt-tipa.sh
+```
+
+[制包脚本](https://github.com/Aecce/GPT-13/blob/f0d12d906958984e0ca078d45fba69cae9334f2c/tools/release/create-reynardgpt-tipa.sh)会重建暂存目录并覆盖同名目标 `dist/ReynardGPT-TrollStore.tipa`。已有测试包请先按摘要单独留存。校验通过后仍须执行[发布与真机检查](Testing-and-Release.md)。
