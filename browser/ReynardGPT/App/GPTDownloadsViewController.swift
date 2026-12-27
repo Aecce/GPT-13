@@ -43,6 +43,8 @@ final class GPTDownloadsViewController: UITableViewController {
             target: self,
             action: #selector(clearCompleted)
         )
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "downloads.done"
+        navigationItem.leftBarButtonItem?.accessibilityIdentifier = "downloads.clear"
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(downloadsDidChange),
@@ -83,6 +85,7 @@ final class GPTDownloadsViewController: UITableViewController {
     ) -> UITableViewCell {
         let item = items[indexPath.row]
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.accessibilityIdentifier = item.state == .completed ? "downloads.completed" : "downloads.active"
         cell.textLabel?.text = item.fileName
         cell.textLabel?.lineBreakMode = .byTruncatingMiddle
         cell.imageView?.image = UIImage(systemName: iconName(for: item))
@@ -111,7 +114,7 @@ final class GPTDownloadsViewController: UITableViewController {
               items.indices.contains(indexPath.row) else { return }
         let item = items[indexPath.row]
         guard item.state == .completed else { return }
-        guard let fileURL = store.completedFile(for: item) else {
+        guard let fileURL = store.completedFile(for: item), let fileID = item.fileID else {
             reloadDownloads()
             let alert = UIAlertController(title: "文件已不可用", message: "请重新下载后再试。", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "好", style: .default))
@@ -119,7 +122,8 @@ final class GPTDownloadsViewController: UITableViewController {
             return
         }
         if GPTTextPreview.supports(fileURL) {
-            navigationController?.pushViewController(GPTTextViewController(file: fileURL), animated: true)
+            let viewer = GPTTextViewController(file: fileURL, fileID: fileID)
+            navigationController?.pushViewController(viewer, animated: true)
             return
         }
 
@@ -164,14 +168,17 @@ final class GPTDownloadsViewController: UITableViewController {
     }
 
     @objc private func clearCompleted() {
+        // Gecko can complete another download while the confirmation is visible.
+        let ids = Set(items.filter { $0.state == .completed }.map(\.id))
+        guard !ids.isEmpty else { return }
         let alert = UIAlertController(
-            title: "删除所有已完成的下载？",
+            title: "删除这 \(ids.count) 个已完成的下载？",
             message: "文件会从 GPT 的下载目录中永久删除。",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
-            self?.store.removeAllCompleted()
+            self?.store.removeCompleted(ids: ids)
         })
         present(alert, animated: true)
     }

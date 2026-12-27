@@ -7,12 +7,14 @@ final class GPTTextViewController: UIViewController {
     private static var reading = false
     private static weak var pending: GPTTextViewController?
     private let file: URL
+    private let fileID: GPTDownloadFileID
     private let status = UILabel()
     private let body = UITextView()
     private var session = GPTPreviewSession()
 
-    init(file: URL) {
+    init(file: URL, fileID: GPTDownloadFileID) {
         self.file = file
+        self.fileID = fileID
         super.init(nibName: nil, bundle: nil)
         title = file.lastPathComponent
     }
@@ -22,6 +24,8 @@ final class GPTTextViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        status.accessibilityIdentifier = "preview.status"
+        body.accessibilityIdentifier = "preview.body"
         status.font = .preferredFont(forTextStyle: .footnote)
         status.adjustsFontForContentSizeCategory = true
         status.numberOfLines = 0
@@ -67,8 +71,9 @@ final class GPTTextViewController: UIViewController {
         guard let token = viewer.session.request else { return }
         reading = true
         let url = viewer.file
+        let fileID = viewer.fileID
         reader.async { [weak viewer] in
-            let result = try? GPTTextPreview.read(url)
+            let result = try? GPTTextPreview.read(url, matching: fileID)
             DispatchQueue.main.async { [weak viewer] in
                 defer {
                     GPTTextViewController.reading = false

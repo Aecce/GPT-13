@@ -14,6 +14,7 @@ final class GPTSelectionController: NSObject, SelectionActionDelegate {
     }
 
     func onShowSelectionAction(session: GeckoSession, request: SelectionActionRequest) {
+        guard session.isOpen() else { return }
         guard !request.editable,
               !request.selection.isEmpty,
               let engineView = session.engineView else {
@@ -36,15 +37,21 @@ final class GPTSelectionController: NSObject, SelectionActionDelegate {
             width: max(1, request.screenRect.width / scale),
             height: max(1, request.screenRect.height / scale)
         )
-        host.frame = rect.intersection(engineView.bounds)
-        if host.frame.isNull || host.frame.isEmpty {
-            host.frame = CGRect(x: engineView.bounds.midX, y: 60, width: 1, height: 1)
+        // A selection can scroll off the small screen before the Gecko event
+        // arrives. CGRect.null has an infinite origin and cannot be a UIView frame.
+        let clipped = rect.intersection(engineView.bounds)
+        guard !clipped.isNull, !clipped.isEmpty, clipped.minX.isFinite, clipped.minY.isFinite,
+              clipped.width.isFinite, clipped.height.isFinite else {
+            hide()
+            return
         }
+        host.frame = clipped
         host.becomeFirstResponder()
         UIMenuController.shared.showMenu(from: host, rect: host.bounds)
     }
 
     func onHideSelectionAction(session: GeckoSession) {
+        guard self.session === session else { return }
         hide()
     }
 

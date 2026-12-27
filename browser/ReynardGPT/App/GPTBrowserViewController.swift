@@ -44,7 +44,8 @@ final class GPTBrowserViewController: UIViewController {
     private var hideProgress: DispatchWorkItem?
     private let retryButton = UIButton(type: .system)
     private var activePromptID: String?
-    private var cancelAlert: (() -> Void)?
+    private var promptDismissed = false
+    private var cancelPromptUI: (() -> Void)?
     private let downloadStore = GPTDownloadStore.shared
     private var geckoTopConstraint: NSLayoutConstraint?
     private var geckoBottomConstraint: NSLayoutConstraint?
@@ -59,7 +60,7 @@ final class GPTBrowserViewController: UIViewController {
     private var lastExternalOpen: (url: URL, date: Date)?
 
     private lazy var backItem = UIBarButtonItem(
-        image: UIImage(systemName: "chevron.backward"),
+        image: UIImage(systemName: "chevron.backward") ?? UIImage(systemName: "chevron.left"),
         style: .plain,
         target: self,
         action: #selector(goBack)
@@ -220,24 +221,39 @@ final class GPTBrowserViewController: UIViewController {
         }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // Keep all five actions visible on a 320-point iPod in portrait.
+        let title = toolbar.bounds.width < 375 ? "首页" : "Codex 首页"
+        if homeItem.title != title { homeItem.title = title }
+    }
+
     private func configureToolbar() {
         backItem.isEnabled = false
-        let flexible = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+        func space() -> UIBarButtonItem {
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+        }
         let reload = UIBarButtonItem(
             barButtonSystemItem: .refresh,
             target: self,
             action: #selector(reloadPage)
         )
         let settings = UIBarButtonItem(
-            image: UIImage(systemName: "gearshape"),
+            image: UIImage(systemName: "gearshape") ?? UIImage(systemName: "gear"),
             style: .plain,
             target: self,
             action: #selector(showSettings)
         )
+        backItem.accessibilityIdentifier = "codex.back"
+        backItem.accessibilityLabel = "返回"
         homeItem.accessibilityIdentifier = "codex.home"
+        homeItem.accessibilityLabel = "Codex 首页"
+        reload.accessibilityIdentifier = "codex.reload"
+        settings.accessibilityIdentifier = "codex.settings"
+        settings.accessibilityLabel = "设置"
         downloadsItem.accessibilityIdentifier = "codex.downloads"
         downloadsItem.accessibilityHint = "查看下载，点按已完成的文本或代码可试阅"
-        toolbar.items = [backItem, flexible, homeItem, flexible, reload, flexible, downloadsItem, flexible, settings]
+        toolbar.items = [backItem, space(), homeItem, space(), reload, space(), downloadsItem, space(), settings]
     }
 
     private func openSession(at initialURL: String) {
@@ -272,7 +288,7 @@ final class GPTBrowserViewController: UIViewController {
         progressView.isHidden = true
         focusedInputOffset = 0
         updateFocusedInputConstraints()
-        cancelAlert?()
+        cancelPromptUI?()
         filePicker?.cancel()
         selectionController.onHideSelectionAction(session: session)
         geckoView.session = nil
@@ -435,26 +451,26 @@ final class GPTBrowserViewController: UIViewController {
     // A failed UIKit presentation would otherwise leave Gecko waiting indefinitely.
     // A nil response means interrupted, never a saved permission denial.
     private func ask<Value>(
-        _ alert: UIAlertController,
+        _ controller: UIViewController,
         actions: (@escaping (Value?) -> Void) -> Void
     ) async -> Value? {
         guard !disconnected, viewIfLoaded?.window != nil, presentedViewController == nil,
-              cancelAlert == nil else { return nil }
+              cancelPromptUI == nil else { return nil }
         return await withCheckedContinuation { continuation in
             var pending: CheckedContinuation<Value?, Never>? = continuation
             let finish: (Value?) -> Void = { [weak self] result in
                 guard let reply = pending else { return }
                 pending = nil
-                self?.cancelAlert = nil
+                self?.cancelPromptUI = nil
                 reply.resume(returning: result)
             }
-            cancelAlert = { [weak alert] in
-                alert?.dismiss(animated: false)
+            cancelPromptUI = { [weak controller] in
+                controller?.dismiss(animated: false)
                 finish(nil)
             }
             actions(finish)
-            present(alert, animated: true)
-            if alert.presentingViewController == nil { finish(nil) }
+            present(controller, animated: true)
+            if controller.presentingViewController == nil { finish(nil) }
         }
     }
 
@@ -469,7 +485,8 @@ final class GPTBrowserViewController: UIViewController {
 
 extension GPTBrowserViewController: NavigationDelegate {
     func onLocationChange(session: GeckoSession, url: String?, permissions: [ContentPermission]) {
-        guard let url = url.flatMap(URL.init(string:)) else { return }
+        guard self.session === session, session.isOpen(),
+              let url = url.flatMap(URL.init(string:)) else { return }
         currentURL = url
         updateUserAgent(for: url)
         if policy.completesAuthenticationFlow(url) {
@@ -478,11 +495,13 @@ extension GPTBrowserViewController: NavigationDelegate {
     }
 
     func onCanGoBack(session: GeckoSession, canGoBack: Bool) {
+        guard self.session === session, session.isOpen() else { return }
         backItem.isEnabled = canGoBack
     }
 
     func onLoadRequest(session: GeckoSession, request: LoadRequest) async -> AllowOrDeny {
-        evaluate(
+        guard self.session === session, session.isOpen() else { return .deny }
+        return evaluate(
             url: URL(string: request.uri),
             context: navigationContext(for: request),
             openExternal: true
@@ -490,7 +509,8 @@ extension GPTBrowserViewController: NavigationDelegate {
     }
 
     func onPreNavigation(session: GeckoSession, request: LoadRequest) async -> AllowOrDeny {
-        evaluate(
+        guard self.session === session, session.isOpen() else { return .deny }
+        return evaluate(
             url: URL(string: request.uri),
             context: navigationContext(for: request),
             openExternal: true
@@ -507,6 +527,7 @@ extension GPTBrowserViewController: NavigationDelegate {
         windowId: String,
         target: LoadRequestTarget
     ) async -> GeckoSession? {
+        guard self.session === session, session.isOpen() else { return nil }
         let context = GPTNavigationContext(
             isTopLevel: true,
             target: .newWindow,
@@ -534,16 +555,19 @@ extension GPTBrowserViewController: NavigationDelegate {
 
 extension GPTBrowserViewController: ProgressDelegate {
     func onPageStart(session: GeckoSession, url: String) {
+        guard self.session === session, session.isOpen() else { return }
         hideProgress?.cancel()
         progressView.isHidden = false
         progressView.progress = 0.05
     }
 
     func onProgressChange(session: GeckoSession, progress: Int) {
+        guard self.session === session, session.isOpen() else { return }
         progressView.setProgress(Float(progress) / 100, animated: true)
     }
 
     func onPageStop(session: GeckoSession, success: Bool) {
+        guard self.session === session, session.isOpen() else { return }
         homeItem.isEnabled = true
         progressView.setProgress(1, animated: true)
         hideProgress?.cancel()
@@ -561,7 +585,8 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         decideContentPermission permission: ContentPermission,
         session: GeckoSession
     ) async -> ContentPermission.Value {
-        guard let requestedPermission = permission.permission else { return .deny }
+        guard self.session === session, session.isOpen(),
+              let requestedPermission = permission.permission else { return .deny }
         switch requestedPermission {
         case .persistentStorage, .storageAccess, .autoplay:
             return .allow
@@ -575,7 +600,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
                 PermissionDelegate.setPermission(permission, value: value)
                 return value
             }
-            guard let allowed = await confirm(
+            guard activePromptID == nil, let allowed = await confirm(
                 title: "Allow \(host)?",
                 message: "This permission is required by the current ChatGPT page."
             ), self.session === session, session.isOpen() else { return .deny }
@@ -592,6 +617,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         decideMediaPermission request: MediaPermissionRequest,
         session: GeckoSession
     ) async -> Bool {
+        guard self.session === session, session.isOpen() else { return false }
         var requested: [ContentPermission.Permission] = []
         if request.videoRequested { requested.append(.camera) }
         if request.audioRequested { requested.append(.microphone) }
@@ -608,7 +634,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         case (false, true): capabilities = "microphone"
         case (false, false): return false
         }
-        guard let allowed = await confirm(
+        guard activePromptID == nil, let allowed = await confirm(
             title: "Allow \(request.host) to use the \(capabilities)?",
             message: "iOS may show an additional system permission prompt."
         ), self.session === session, session.isOpen() else { return false }
@@ -633,14 +659,15 @@ extension GPTBrowserViewController: ContentDelegate {
     }
 
     func onExternalResponse(session: GeckoSession, response: ExternalResponseInfo) async -> Bool {
-        guard self.session === session, session.isOpen() else { return false }
+        guard self.session === session, session.isOpen(), activePromptID == nil,
+              let capture = GPTDownloadCapture(localFilePath: response.localFilePath) else { return false }
         let accepted = await confirm(
             title: "Download \(response.filename ?? "file")?",
             message: response.mimeType
         )
         guard accepted == true, self.session === session, session.isOpen() else { return false }
         return downloadStore.begin(
-            localFilePath: response.localFilePath, filename: response.filename,
+            capture: capture, filename: response.filename,
             url: response.url, mimeType: response.mimeType, contentLength: response.contentLength
         )
     }
@@ -662,10 +689,25 @@ extension GPTBrowserViewController: ContentDelegate {
 
 extension GPTBrowserViewController: PromptDelegate {
     func onPrompt(session: GeckoSession, request: PromptRequest) async -> PromptResponse? {
-        guard self.session === session, session.isOpen(), activePromptID == nil,
-              presentedViewController == nil, viewIfLoaded?.window != nil else { return nil }
+        guard !disconnected, self.session === session, session.isOpen(), activePromptID == nil,
+              cancelPromptUI == nil, presentedViewController == nil, viewIfLoaded?.window != nil else { return nil }
         activePromptID = request.id
-        defer { activePromptID = nil }
+        promptDismissed = false
+        defer {
+            activePromptID = nil
+            filePicker = nil
+        }
+        let response = await presentPrompt(request)
+        // A picker or alert can resume a continuation just before Gecko cancels
+        // its prompt. Check again before handing any selected file or text back.
+        guard !promptDismissed, !disconnected, self.session === session, session.isOpen() else {
+            filePicker?.discardStagedSelection()
+            return nil
+        }
+        return response
+    }
+
+    private func presentPrompt(_ request: PromptRequest) async -> PromptResponse? {
         switch request {
         case .alert(let request):
             _ = await confirm(title: request.title, message: request.message)
@@ -689,25 +731,48 @@ extension GPTBrowserViewController: PromptDelegate {
             let picker = GPTFilePicker()
             filePicker = picker
             let result = await picker.present(request: request, from: self)
-            filePicker = nil
             return result.map(PromptResponse.files)
         case .choice(let request):
             return await presentChoicePrompt(request)
         case .share(let request):
-            var items: [Any] = []
-            if !request.text.isEmpty { items.append(request.text) }
-            if let url = request.url.flatMap(URL.init(string:)) { items.append(url) }
-            let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-            present(activity, animated: true)
-            return .share(.success)
+            return await presentSharePrompt(request)
         }
+    }
+
+    private func presentSharePrompt(_ request: SharePromptRequest) async -> PromptResponse {
+        var items: [Any] = []
+        if !request.text.isEmpty { items.append(request.text) }
+        if let value = request.url, !value.isEmpty {
+            // Only pass web links to system activities. Never turn a page-supplied
+            // file URL into a native attachment.
+            guard let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+                  ["https", "http"].contains(scheme), url.host?.isEmpty == false else {
+                return .share(.failure)
+            }
+            items.append(url)
+        }
+        if items.isEmpty, !request.title.isEmpty { items.append(request.title) }
+        guard !items.isEmpty else { return .share(.failure) }
+        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = geckoView
+            popover.sourceRect = CGRect(x: geckoView.bounds.midX, y: geckoView.bounds.midY, width: 1, height: 1)
+        }
+        let result: SharePromptResult? = await ask(activity) { finish in
+            activity.completionWithItemsHandler = { _, completed, _, error in
+                let outcome: SharePromptResult = error != nil ? .failure : (completed ? .success : .aborted)
+                DispatchQueue.main.async { finish(outcome) }
+            }
+        }
+        return .share(result ?? .aborted)
     }
 
     func onPromptDismiss(session: GeckoSession, promptId: String) {
         // Delayed Gecko dismissals must not close native downloads, previews or settings.
         guard self.session === session, activePromptID == promptId else { return }
+        promptDismissed = true
         filePicker?.cancel()
-        cancelAlert?()
+        cancelPromptUI?()
     }
 
     private func presentButtonPrompt(_ request: ButtonPromptRequest) async -> PromptResponse? {
