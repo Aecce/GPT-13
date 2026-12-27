@@ -1,5 +1,5 @@
 {
-  "stage": "preflight",
+  "stage": "inspect",
   "expected": "",
   "archive": ""
 }
