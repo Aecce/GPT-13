@@ -1,4 +1,4 @@
-name: Swift tests and iOS 15 typecheck
+name: iOS 15 and 13 preview, host tests and XcodeGen
 'on':
   push:
     branches: [validation/ios15]
@@ -9,24 +9,25 @@ name: Swift tests and iOS 15 typecheck
       - tests/**
       - tools/tests/**
       - .github/workflows/macos-validation.yml
-  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   swift:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && !github.event.deleted && github.run_attempt == 1
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           submodules: false
           fetch-depth: 1
           sparse-checkout: |
-            browser/ReynardGPT/Core
-            browser/ReynardGPT/App
+            browser
             tests
             tools/tests
-      - name: Run host tests and typecheck viewer only
+      - name: Verify preview and generated project without building Gecko
         run: bash tools/tests/validate-macos.sh .

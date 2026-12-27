@@ -7,11 +7,13 @@ name: Linux Swift host tests
       - tools/linux-ci/validate-swift.sh
       - browser/ReynardGPT/Core/GPTNavigationPolicy.swift
       - browser/ReynardGPT/Core/GPTUserAgentPolicy.swift
+      - browser/ReynardGPT/Core/GPTDownloadStore.swift
       - browser/ReynardGPT/Core/GPTTextPreview.swift
       - browser/ReynardGPT/Core/GPTMarkdownPreview.swift
       - browser/ReynardGPT/Core/GPTHTMLPreview.swift
       - tests/ReynardGPTNavigationPolicyTests.swift
       - tests/GPTTextPreviewTests.swift
+      - tests/GPTDownloadStoreTests.swift
 permissions:
   contents: read
 jobs:
