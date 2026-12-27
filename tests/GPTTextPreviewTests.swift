@@ -24,6 +24,9 @@ enum GPTTextPreviewTests {
         precondition(full.text.utf8.count == limit && !full.truncated)
         let extra = try read(Data(repeating: 65, count: limit + 1))
         precondition(extra.text.utf8.count == limit && extra.truncated)
+        let clipped = GPTPreviewLayout(text: extra.text, readingRuns: extra.readingRuns)
+        precondition(!clipped.canRead && clipped.pages.count == 6)
+        precondition(clipped.pages.map { String($0) }.joined().utf8.elementsEqual(extra.text.utf8))
         for scalar in ["é", "中", "🌿"] {
             for n in 1..<scalar.utf8.count {
                 let prefix = String(repeating: "a", count: limit - n)
@@ -44,7 +47,124 @@ enum GPTTextPreviewTests {
         precondition(!GPTTextPreview.supports(dir.appendingPathComponent("test.pdf")))
         try testMarkdown(in: dir)
         try testHTML(in: dir)
+        try testLayoutPressure(in: dir)
         print("GPTTextPreview tests passed")
+    }
+
+    // Exercise the same bounded reader as the viewer. Report host-only times
+    // and estimated page counts for independent TextKit checks.
+    private static func testLayoutPressure(in dir: URL) throws {
+        func read(_ source: String, _ ext: String) throws -> GPTTextPreview {
+            let file = dir.appendingPathComponent("pressure." + ext)
+            try Data(source.utf8).write(to: file)
+            guard let id = GPTDownloadFileID.current(at: file) else { preconditionFailure() }
+            let preview = try GPTTextPreview.read(file, matching: id)
+            precondition(!preview.truncated && preview.text.utf8.elementsEqual(source.utf8))
+            return preview
+        }
+
+        func checkedLayout(_ preview: GPTTextPreview) -> GPTPreviewLayout {
+            let layout = GPTPreviewLayout(text: preview.text, readingRuns: preview.readingRuns)
+            let joined = layout.pages.map { String($0) }.joined()
+            precondition(joined.utf8.elementsEqual(preview.text.utf8))
+            precondition(!layout.pages.isEmpty && layout.pages.allSatisfy {
+                GPTPreviewLayout.fits(String($0)) && (preview.text.isEmpty || !$0.isEmpty)
+            })
+            return layout
+        }
+
+        // Exercise both long single lines and large counts of short source lines.
+        for (source, pages) in [("", 1), (String(repeating: "A", count: 65536), 6),
+                                (String(repeating: "a\n", count: 32768), 65),
+                                (String(repeating: "\n", count: 65536), 129),
+                                (String(repeating: "👩🏾‍💻", count: 4369), 1)] {
+            let code = try read(source, "swift")
+            precondition(code.readingRuns == nil && checkedLayout(code).pages.count == pages)
+        }
+
+        // Preserve the final LF as the sole source character on the second page.
+        let ending = try read(String(repeating: "a\n", count: 512), "md")
+        let endPages = checkedLayout(ending)
+        precondition(endPages.pages.count == 2 && endPages.pages[1] == "\n")
+        let kind = "Markdown · 仅源码"
+        let six = GPTPreviewLayout(text: String(repeating: "a", count: 65536), readingRuns: nil)
+        let compact = six.notice(page: 0, kind: kind, sourceOnly: true, truncated: false)
+        precondition(compact.visible == "1/6 页 · 仅源码")
+        precondition(compact.spoken == "第 1 页，共 6 页。Markdown · 仅源码 · 只读")
+        let limited = six.notice(page: 0, kind: kind, sourceOnly: true, truncated: true)
+        precondition(limited.visible == "已截断 · 前 64 KiB · 1/6" && limited.spoken.contains(kind))
+        let first = endPages.notice(page: 0, kind: kind, sourceOnly: true, truncated: false)
+        let last = endPages.notice(page: 1, kind: kind, sourceOnly: true, truncated: false)
+        precondition(first.visible == "1/2 页 · 仅源码" && first.spoken.contains(kind + " · 只读"))
+        precondition(last.visible == "2/2 页 · 仅空白" && last.spoken.contains("第 2 页，共 2 页"))
+        precondition(last.spoken.contains("本页仅含空白字符") && last.spoken.contains(kind))
+        let dense = GPTPreviewLayout(text: String(repeating: "\n", count: 65536), readingRuns: nil)
+        let clipped = dense.notice(page: 128, kind: "UTF-8", sourceOnly: false, truncated: true)
+        precondition(clipped.visible == "已截断·前64KiB 129/129 仅空白")
+        precondition(clipped.spoken.contains("已截断") && clipped.spoken.contains("第 129 页，共 129 页"))
+        precondition(clipped.spoken.contains("本页仅含空白字符") && clipped.spoken.contains("UTF-8 · 只读"))
+        for (text, expected) in [("", "空文件"), (" \t\r\n", "仅空白"), (" a", "UTF-8 · 只读")] {
+            let plain = GPTPreviewLayout(text: text, readingRuns: nil)
+            let notice = plain.notice(page: 0, kind: "UTF-8", sourceOnly: false, truncated: false)
+            precondition(notice.visible == expected)
+        }
+
+        let fullLine = String(repeating: "字", count: 24 * 512 - 1) + "e\u{301}"
+        let unicode = try read(fullLine + "👩🏾‍💻", "txt")
+        let split = checkedLayout(unicode)
+        precondition(split.pages.count == 2 && split.pages[0].utf8.elementsEqual(fullLine.utf8))
+        precondition(split.pages[1] == "👩🏾‍💻")
+        for separator in ["\n", "\r", "\r\n", "\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let prefix = String(repeating: separator, count: 511)
+            let value = try read(prefix + separator, "md")
+            let layout = checkedLayout(value)
+            precondition(!layout.canRead && layout.pages.count == 2 && String(layout.pages[1]) == separator)
+            let blank = layout.notice(page: 1, kind: kind, sourceOnly: true, truncated: false)
+            precondition(blank.visible == "2/2 页 · 仅空白")
+        }
+        let tabs = String(repeating: "\t", count: 3 * 512)
+        precondition(GPTPreviewLayout.fits(tabs) && !GPTPreviewLayout.fits(tabs + "x"))
+
+        // Both fixtures alternate styles. HTML also uses exactly 512 tags.
+        let cases = [
+            ("md", String(repeating: "a`x`", count: 384), String(repeating: "ax", count: 384)),
+            ("html", String(repeating: "<h1>x<br>y<br>z</h1>", count: 128),
+             String(repeating: "x\ny\nz\n", count: 128))
+        ]
+        for (ext, source, visible) in cases {
+            let full = try read(source, ext)
+            guard let runs = full.readingRuns else { preconditionFailure("Missing boundary preview") }
+            precondition(checkedLayout(full).canRead)
+            precondition(runs.count == 768 && runs.map(\.text).joined() == visible)
+            let overflow = try read(ext == "md" ? source + "a" : "a" + source, ext)
+            precondition(overflow.readingRuns == nil)
+            if ext == "html" {
+                guard case .overBudget? = overflow.html else { preconditionFailure("Expected run limit") }
+            }
+        }
+
+        // Each heading/paragraph break also consumes space in the rendered form.
+        let paragraph = "<p>" + String(repeating: "x", count: 25) + "</p>"
+        let expanded = try read(String(repeating: paragraph, count: 256), "html")
+        let fallback = checkedLayout(expanded)
+        precondition(expanded.readingRuns != nil && fallback.pages.count == 1 && !fallback.canRead)
+
+        // Source line count, styled fragments and output bytes are different budgets.
+        // Keep the original source available even when reading mode falls back.
+        let bullets = "- " + String(repeating: "x", count: 125) + "\n"
+        let separators = String(repeating: "a\u{2028}", count: 511) + "\n"
+        let incomplete = String(repeating: "[](", count: 681) + "**\n"
+        for (kind, line, count) in [("bullets", bullets, 256), ("separators", separators, 16),
+                                    ("incomplete links", incomplete, 16)] {
+            let source = String(repeating: line, count: count)
+            let start = ProcessInfo.processInfo.systemUptime
+            let result = try read(source, "md")
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let layout = checkedLayout(result)
+            precondition(result.markdown == nil && !layout.canRead && layout.pages.count > 1)
+            print("Host fixture \(kind): input=\(source.utf8.count) source pages=\(layout.pages.count)",
+                  "file+read(s)=\(elapsed)")
+        }
     }
 
     private static func testMarkdown(in dir: URL) throws {
@@ -89,6 +209,7 @@ enum GPTTextPreviewTests {
         precondition(boundary.utf8.count == GPTMarkdownPreview.maxBytes)
         let fits = try readMarkdown(boundary)
         precondition(fits.markdown != nil)
+        precondition(GPTPreviewLayout(text: fits.text, readingRuns: fits.readingRuns).canRead)
         for source in [boundary + "x", String(repeating: "😃", count: 513),
                        String(repeating: "\n", count: 512), String(repeating: "`x`\n", count: 400)] {
             let fallback = try readMarkdown(source)
