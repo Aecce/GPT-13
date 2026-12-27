@@ -26,7 +26,8 @@ final class GPTTextViewController: UIViewController {
         status.adjustsFontForContentSizeCategory = true
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
-        status.setContentCompressionResistancePriority(.required, for: .vertical)
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
         body.isEditable = false
         body.isSelectable = true
         body.dataDetectorTypes = []
@@ -42,6 +43,8 @@ final class GPTTextViewController: UIViewController {
         view.addSubview(stack)
         let margins = view.layoutMarginsGuide
         NSLayoutConstraint.activate([
+            // Keep room for selectable text in compact landscape with accessibility sizes.
+            status.heightAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: 0.4),
             stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
@@ -71,8 +74,13 @@ final class GPTTextViewController: UIViewController {
                     GPTTextViewController.reading = false
                     GPTTextViewController.startNext()
                 }
-                guard let viewer, viewer.session.request == token,
-                      viewer.navigationController?.topViewController === viewer else { return }
+                guard let viewer, viewer.session.request == token else { return }
+                guard viewer.navigationController?.topViewController === viewer else {
+                    // A cancelled interactive pop can call viewDidAppear again without
+                    // viewDidDisappear. A discarded result must not strand its token.
+                    viewer.clear()
+                    return
+                }
                 guard let result else {
                     viewer.status.text = "文件不可用，或不是有效的 UTF-8 文本"
                     return

@@ -4,6 +4,14 @@ import UIKit
 final class GPTDownloadsViewController: UITableViewController {
     private let store: GPTDownloadStore
     private var items: [GPTDownloadItem] = []
+    private var showingList = false
+    private let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
     private let emptyLabel: UILabel = {
         let label = UILabel()
         label.text = "暂无下载"
@@ -41,7 +49,17 @@ final class GPTDownloadsViewController: UITableViewController {
             name: .gptDownloadsDidChange,
             object: store
         )
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        showingList = true
         reloadDownloads()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        showingList = false
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -92,7 +110,14 @@ final class GPTDownloadsViewController: UITableViewController {
         guard navigationController?.topViewController === self, presentedViewController == nil,
               items.indices.contains(indexPath.row) else { return }
         let item = items[indexPath.row]
-        guard let fileURL = store.completedFile(for: item) else { return }
+        guard item.state == .completed else { return }
+        guard let fileURL = store.completedFile(for: item) else {
+            reloadDownloads()
+            let alert = UIAlertController(title: "文件已不可用", message: "请重新下载后再试。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            present(alert, animated: true)
+            return
+        }
         if GPTTextPreview.supports(fileURL) {
             navigationController?.pushViewController(GPTTextViewController(file: fileURL), animated: true)
             return
@@ -111,16 +136,22 @@ final class GPTDownloadsViewController: UITableViewController {
         _ tableView: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
+        guard items.indices.contains(indexPath.row) else { return nil }
         let item = items[indexPath.row]
         let title = item.state == .downloading ? "取消" : "删除"
         let action = UIContextualAction(style: .destructive, title: title) { [weak self] _, _, finish in
-            self?.store.remove(id: item.id)
+            self?.store.remove(item)
             finish(true)
         }
         return UISwipeActionsConfiguration(actions: [action])
     }
 
     @objc private func downloadsDidChange() {
+        guard showingList else { return }
+        if store.badge.hasUnviewedCompletedDownloads {
+            store.markCompletedAsViewed() // posts another change with the badge cleared
+            return
+        }
         reloadDownloads()
     }
 
@@ -164,10 +195,6 @@ final class GPTDownloadsViewController: UITableViewController {
     }
 
     private func dateText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+        dateFormatter.string(from: date)
     }
 }

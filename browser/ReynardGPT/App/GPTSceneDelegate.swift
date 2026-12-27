@@ -16,4 +16,10 @@ final class GPTSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
     }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        // Gecko's handlers retain their delegates until close(), preventing deinit.
+        (window?.rootViewController as? GPTBrowserViewController)?.disconnect()
+        window = nil
+    }
 }
