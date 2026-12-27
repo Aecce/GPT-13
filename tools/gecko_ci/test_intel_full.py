@@ -226,14 +226,21 @@ def run_records():
 class Gate(unittest.TestCase):
     def test_public_free_once(self):
         doc = yaml.safe_load(Path(full.WORKFLOW).read_text())
+        self.assertEqual(full.REQUEST, '.github/gecko-intel-native-link-request.json')
+        self.assertEqual(full.ENGINE_REQUEST, '.github/gecko-intel-full-request.json')
+        self.assertEqual(full.PREREQS[full.ENGINE_REQUEST], '6fa0ac82e00317011da2d7842fc8e7dea5515115')
         self.assertEqual(doc['on'], {'push':{'branches':['validation/ios15'], 'paths':[full.REQUEST]}})
+        self.assertNotIn(full.ENGINE_REQUEST, doc['on']['push']['paths'])
         self.assertEqual(doc['permissions'], {'contents':'read'})
         self.assertEqual(list(doc['jobs']), ['authorize','engine'])
         authorize, engine = doc['jobs'].values()
         self.assertEqual((authorize['runs-on'],engine['runs-on']),('ubuntu-24.04','macos-15-intel'))
         self.assertEqual(engine['needs'],'authorize')
-        self.assertEqual(engine['timeout-minutes'],345)
-        self.assertEqual(engine['steps'][1]['timeout-minutes'],335)
+        self.assertEqual(engine['timeout-minutes'],310)
+        self.assertEqual(engine['steps'][1]['timeout-minutes'],305)
+        self.assertEqual((full.BUDGET,full.PROOF_LIMIT,full.TOTAL_LIMIT),(270*60,280*60,300*60))
+        self.assertEqual(engine['env']['DEVELOPER_DIR'],'/Applications/Xcode_16.4.app/Contents/Developer')
+        self.assertEqual(engine['steps'][1]['run'].count('tools/gecko_ci/intel_full.py build'),1)
         self.assertIn('github.run_attempt == 1',authorize['if'])
         for job in (authorize,engine):
             self.assertEqual(len(job['steps']),2)
@@ -267,6 +274,7 @@ class Gate(unittest.TestCase):
         data = json.loads(full.body())
         self.assertEqual(data['patchedTree'],full.source.TREE)
         self.assertEqual(data['configuration'],full.PROFILE)
+        self.assertEqual(data['stage'],'intel-full-unsigned-native')
         self.assertEqual(data['guard'],full.GUARD)
         self.assertEqual(data['attempt'],1)
         self.assertEqual(data['recipe'],full.recipe())
@@ -284,7 +292,7 @@ class Event(unittest.TestCase):
         self.repo = self.root/'repo'
         self.repo.mkdir()
         self.git('init','-q')
-        inputs = set((*d.LOCK,*full.PREREQS,*full.guard.RECIPE_FILES,*full.RECIPE,'engine/release.txt'))
+        inputs = set((*d.LOCK,*full.PREREQS,*full.guard.RECIPE_FILES,*full.RECIPE,*full.app_inputs(),'engine/release.txt'))
         for name in inputs:
             dest = self.repo/name
             dest.parent.mkdir(parents=True,exist_ok=True)
@@ -301,7 +309,7 @@ class Event(unittest.TestCase):
         self.request = self.repo/full.REQUEST
         self.request.write_bytes(full.body())
         self.git('add',full.REQUEST)
-        self.git('commit','-qm','full request only')
+        self.git('commit','-qm','native request only')
         self.event = dict(repository=dict(full_name=cfg.REPO,private=False,visibility='public'),ref=d.REF,
                           before=self.git('rev-parse','HEAD^'),after=self.git('rev-parse','HEAD'),
                           forced=False,deleted=False,created=False)
@@ -366,6 +374,75 @@ print(Path(__file__).with_name(sys.argv[6].split('/')[-2]).read_text())
         (self.root/'jobs').write_text(json.dumps(dict(job,steps=[])))
         self.assertIn('unsuccessful',self.execute().stderr)
 
+    def test_reject_old_engine_request_and_changed_native_inputs(self):
+        original = full.body()
+        self.request.write_bytes((self.repo/full.ENGINE_REQUEST).read_bytes())
+        self.assertIn('Unapproved request',self.execute().stderr)
+        self.request.write_bytes(original)
+        for name in [full.NATIVE,'browser/GeckoView/Runtime/GeckoRuntimeBridge.mm',
+                     'browser/ReynardGPT/main.swift','browser/Helper/Helper.swift']:
+            path = self.repo/name
+            before = path.read_bytes()
+            path.write_bytes(before+b'\n')
+            with self.subTest(path=name):
+                self.assertIn('Unapproved request',self.execute().stderr)
+            path.write_bytes(before)
+
+    def check_wrong_path(self, expected):
+        self.event['after'] = self.git('rev-parse','HEAD')
+        self.assertEqual(self.git('diff','--no-renames','--name-status','HEAD^','HEAD'), expected)
+        for job in ('authorize','engine'):
+            result = self.execute(job,GITHUB_SHA=self.event['after'])
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('only the native-link request',result.stderr)
+
+    def test_old_path_addition_cannot_trigger_either_entry(self):
+        # Model the old add-only event in the disposable fixture, with valid native bytes.
+        native = self.request.read_bytes()
+        self.git('switch','-q','--detach',self.event['before'])
+        history = self.repo/full.ENGINE_REQUEST
+        history.rename(self.root/'original-request')
+        self.git('commit','-qam','fixture before historical request')
+        self.event['before'] = self.git('rev-parse','HEAD')
+        history.write_bytes(native)
+        self.git('add',full.ENGINE_REQUEST)
+        self.git('commit','-qm','native bytes at historical path')
+        self.check_wrong_path('A\t'+full.ENGINE_REQUEST)
+
+    def test_historical_request_cannot_be_replaced_or_mixed(self):
+        history = self.repo/full.ENGINE_REQUEST
+        history.write_bytes(self.request.read_bytes())
+        self.assertIn('Historical engine request changed',self.execute().stderr)
+        self.git('commit','--amend','-qam','fixture mixed old and new requests')
+        self.check_wrong_path('M\t'+full.ENGINE_REQUEST+'\nA\t'+full.REQUEST)
+        self.event['before'] = self.event['after']
+        history.write_bytes(history.read_bytes()+b' ')
+        self.git('commit','-qam','fixture change only the old request')
+        self.check_wrong_path('M\t'+full.ENGINE_REQUEST)
+
+    def test_native_addition_requires_unmodified_predecessor(self):
+        base = self.event['before']
+        native = self.request.read_bytes()
+        history = self.repo/full.ENGINE_REQUEST
+        for change, reason in [('bytes','Prerequisite drift'),('mode','Historical engine request changed')]:
+            self.git('switch','-q','--detach',base)
+            if change == 'bytes':
+                history.write_bytes(history.read_bytes()+b' ')
+                self.git('add',full.ENGINE_REQUEST)
+            else:
+                self.git('update-index','--chmod=+x',full.ENGINE_REQUEST)
+            self.git('commit','-qm','fixture changed predecessor '+change)
+            self.event['before'] = self.git('rev-parse','HEAD')
+            self.request.write_bytes(native)
+            self.git('add',full.REQUEST)
+            self.git('commit','-qm','fixture native request only')
+            self.event['after'] = self.git('rev-parse','HEAD')
+            self.assertEqual(self.git('diff','--name-status','HEAD^','HEAD'),'A\t'+full.REQUEST)
+            for job in ('authorize','engine'):
+                result = self.execute(job,GITHUB_SHA=self.event['after'])
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(reason,result.stderr)
+
     def test_event_substitutions(self):
         for extra in ({'GITHUB_RUN_ATTEMPT':'2'},{'RUNNER_ENVIRONMENT':'self-hosted'},
                       {'GITHUB_REF':'refs/heads/main'},{'GITHUB_EVENT_NAME':'pull_request'}):
@@ -387,7 +464,141 @@ print(Path(__file__).with_name(sys.argv[6].split('/')[-2]).read_text())
         self.assertIn('Unapproved request',self.execute().stderr)
         self.git('commit','--amend','-qam','mixed push')
         self.event['after'] = self.git('rev-parse','HEAD')
-        self.assertIn('only the full-link request',self.execute(GITHUB_SHA=self.event['after']).stderr)
+        self.assertIn('only the native-link request',self.execute(GITHUB_SHA=self.event['after']).stderr)
+
+
+class NativeContinuation(unittest.TestCase):
+    """The Mac, XcodeGen download, compiler and successful native records are fixtures."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.summary = self.root/'summary'
+        self.archive = self.root/'xcodegen.zip'
+        self.digest = 'b'*64
+        self.warnings = ['XUL desktop search path excluded from resolution: '+dist.DESKTOP_RPATH]
+        self.approved = full.body()
+        env = patch.dict(os.environ, GITHUB_SHA='a'*40, GITHUB_RUN_ID='123', GITHUB_JOB='engine',
+                         RUNNER_TEMP=str(self.root), RUNNER_OS='macOS', GITHUB_STEP_SUMMARY=str(self.summary))
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ['GUARD_CHECKED'] = full.binding(self.approved)
+        self.report = dict(schema='gpt13-offline-native-link-v1', head='a'*40, run='123',
+                           generator=d.TOOLS['xcodegen.zip'][1], inputSHA256=self.digest,
+                           engineWarnings=self.warnings, runtimeValidated=False, releaseEligible=False,
+                           outputs={k:dict(arch='arm64', platform='IOS', minimum='13.0', sdk='18.5',
+                                           bytes=100, sha256='d'*64)
+                                    for k in ('ReynardGPT', 'GeckoView', 'Reynard Helper')})
+
+    def test_provision_only_pinned_generator(self):
+        self.archive.write_bytes(b'wrong ZIP')
+        with patch.object(d,'run') as tool, patch.object(full,'read',return_value='Version: 2.49.1'):
+            with self.assertRaisesRegex(SystemExit,'archive changed'):
+                full.generator(self.root)
+            tool.assert_called_once()
+            self.assertEqual(tool.call_args.args[0], 'curl')
+            self.assertEqual(tool.call_args.args[-1], d.TOOLS['xcodegen.zip'][0])
+            self.assertIn('--max-filesize',tool.call_args.args)
+            self.assertIn('--proto-redir',tool.call_args.args)
+            with patch.object(full,'sha',return_value=d.TOOLS['xcodegen.zip'][1]):
+                self.assertEqual(full.generator(self.root), self.archive)
+                self.assertEqual(tool.call_args.args[0],'ditto')
+
+    def test_bind_fresh_digest_release_blockers_and_all_targets(self):
+        def validate(report):
+            return full.native_result(json.dumps(report),self.digest,self.warnings)
+        self.assertEqual(validate(self.report),self.report['outputs'])
+        for field, wrong in [('run','124'),('head','f'*40),('inputSHA256','0'*64),('generator','0'*64),
+                             ('engineWarnings',[]),('runtimeValidated',True),('releaseEligible',True),
+                             ('schema','gpt13-intel-full-v1')]:
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                validate(dict(self.report, **{field:wrong}))
+        for target in self.report['outputs']:
+            bad = copy.deepcopy(self.report)
+            bad['outputs'][target]['platform'] = 'IOSSIMULATOR'
+            with self.assertRaisesRegex(SystemExit,'Unexpected native product'):
+                validate(bad)
+            del bad['outputs'][target]
+            with self.assertRaisesRegex(SystemExit,'Missing native target'):
+                validate(bad)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Exercise only the Linux stop path')
+    def test_real_consumer_cannot_run_on_linux(self):
+        # Run the actual link entry point. It must stop before any Apple or network tool.
+        with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(sp.CalledProcessError):
+            full.link_native(self.archive,self.digest,self.warnings,int(time.time())+1200)
+        self.assertIn('tools/gecko_ci/native_link.py link',output.getvalue())
+        self.assertNotIn('GPT13_NATIVE_LINK_ONLY',output.getvalue())
+
+    def test_stream_and_exit_status(self):
+        line = b'GPT13_NATIVE_LINK_ONLY '+json.dumps(self.report).encode()+b'\n'
+        stop = int(time.time()) + 1200
+        with patch.object(sp,'Popen') as launch, contextlib.redirect_stdout(io.StringIO()) as output:
+            child = launch.return_value
+            def consume(data, code=0):
+                child.stdout = io.BytesIO(data)
+                child.poll.return_value = child.wait.return_value = child.returncode = code
+                return full.link_native(self.archive,self.digest,self.warnings,stop)
+            with self.assertRaisesRegex(SystemExit,'budget'):
+                full.link_native(self.archive,self.digest,self.warnings,time.time()+1019)
+            launch.assert_not_called()
+            self.assertEqual(consume(b'compiler diagnostics\n'+line), self.report['outputs'])
+            self.assertEqual(launch.call_args.args[0], [sys.executable,'-B',full.NATIVE,'link','--run','123',
+                             '--proof-sha256',self.digest,'--xcodegen-zip',str(self.archive),'--stop-at',str(stop)])
+            self.assertIn('compiler diagnostics',output.getvalue())
+            self.assertIn(line.decode(),output.getvalue())
+            output.seek(0)
+            output.truncate()
+            for data in (b'no evidence\n',line+line,line[:-1],b'GPT13_NATIVE_LINK_ONLY '+b'x'*200000,
+                         b'GPT13_NATIVE_LINK_ONLY {}\n', b'GPT13_NATIVE_LINK_ONLY invalid\n'):
+                with self.assertRaises(SystemExit):
+                    consume(data)
+            with self.assertRaises(sp.CalledProcessError) as error:
+                consume(line,65)
+            self.assertEqual(error.exception.returncode,65)
+            self.assertNotIn('GPT13_NATIVE_LINK_ONLY',output.getvalue())
+
+    def test_same_job_one_attempt_and_no_progress_on_failure(self):
+        with patch.object(full.platform,'system',return_value='Darwin'), \
+                patch.object(full.platform,'machine',return_value='x86_64'), \
+                patch.object(full.platform,'python_version',return_value=cfg.PYTHON), \
+                patch.object(full,'generator',return_value=self.archive) as fetch, \
+                patch.object(full,'full',return_value=(self.digest,self.warnings)) as producer, \
+                patch.object(full,'link_native',return_value=self.report['outputs']) as link, \
+                patch.object(full.signal,'alarm') as timer, patch.object(full,'space') as disk, patch.object(d,'run') as check:
+            with patch.dict(os.environ,GITHUB_JOB='other'), self.assertRaisesRegex(SystemExit,'original engine'):
+                full.build_and_link(self.approved)
+            fetch.assert_not_called()
+            fetch.side_effect = SystemExit('unavailable')
+            with self.assertRaisesRegex(SystemExit,'unavailable'):
+                full.build_and_link(self.approved)
+            producer.assert_not_called()
+            fetch.side_effect = None
+            producer.side_effect = SystemExit('incomplete engine')
+            with self.assertRaisesRegex(SystemExit,'incomplete engine'):
+                full.build_and_link(self.approved)
+            link.assert_not_called()
+            producer.side_effect = None
+            link.side_effect = sp.CalledProcessError(65,['fixture'])
+            with self.assertRaises(sp.CalledProcessError):
+                full.build_and_link(self.approved)
+            stopped = self.summary.read_text()
+            self.assertIn('Stopped during unsigned native',stopped)
+            self.assertNotIn('## Unsigned native compile',stopped)
+            producer.reset_mock()
+            link.reset_mock()
+            link.side_effect = None
+            with patch.object(full.time,'time',return_value=100):
+                full.build_and_link(self.approved)
+            self.assertEqual(disk.call_args.args, (86,))
+            self.assertEqual(check.call_args.args, (sys.executable,'-B',full.NATIVE,'check'))
+            producer.assert_called_once_with(self.approved)
+            link.assert_called_once_with(self.archive,self.digest,self.warnings,100+300*60)
+            self.assertEqual(timer.call_args.args,(0,))
+            self.assertFalse(list(self.root.glob('gpt13-native-*')))
+            summary = self.summary.read_text()
+            for expected in [self.digest, *self.warnings, *self.report['outputs'], 'No release']:
+                self.assertIn(expected,summary)
 
 
 class BuildAndProof(unittest.TestCase):
@@ -506,12 +717,14 @@ class BuildAndProof(unittest.TestCase):
              patch.object(full.guard,'verify_status',return_value=fresh['platform']['validated']), \
              patch.object(full.guard,'verify_objects',return_value=objects):
             os.environ['GUARD_CHECKED'] = full.binding(approved)
-            full.full(approved)
+            digest, blockers = full.full(approved)
             prepare.assert_called_once()
             compile_once.assert_called_once()
         raw = (self.root/'full-proof.json').read_bytes()
         self.assertIn(raw.decode(),summary.read_text())
         self.proof = json.loads(raw)
+        self.assertEqual(digest, d.sha(self.root/'full-proof.json'))
+        self.assertEqual(blockers, self.proof['link']['appReleaseBlockers'])
         for key in ('uikitObjects','configuration'):
             with self.assertRaises(SystemExit):
                 full.verify_proof(dict(self.proof,**{key:{}}))
