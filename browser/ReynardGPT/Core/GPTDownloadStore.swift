@@ -13,6 +13,7 @@ struct GPTDownloadItem: Equatable {
     let id: UUID
     let fileName: String
     let fileURL: URL?
+    let fileID: GPTDownloadFileID?
     let mimeType: String?
     let addedAt: Date
     let downloadedBytes: Int64
@@ -37,14 +38,15 @@ final class GPTDownloadStore {
 
     // Toolbar updates must not enumerate and stat every file on each progress callback.
     var badge: (activeCount: Int, totalCount: Int, hasUnviewedCompletedDownloads: Bool) {
-        (activeDownloads.count, activeDownloads.count + records.count, hasUnviewedCompletedDownloads)
+        (activeDownloads.count, activeDownloads.count + verifiedCount, hasUnviewedCompletedDownloads)
     }
 
     private struct Record: Codable {
         let id: UUID
         let fileName: String
         let relativePath: String
-        let sourceURL: String
+        let fileID: GPTDownloadFileID? // absent in older manifests
+        var sourceURL: String
         let mimeType: String?
         let fileSize: Int64
         let addedAt: Date
@@ -52,6 +54,7 @@ final class GPTDownloadStore {
 
     private struct ActiveDownload {
         let id: UUID
+        let capture: GPTDownloadCapture
         let fileName: String
         let mimeType: String?
         let addedAt: Date
@@ -62,8 +65,13 @@ final class GPTDownloadStore {
     private let fileManager = FileManager.default
     private let downloadsDirectory: URL
     private let manifestURL: URL
-    private var records: [Record] = []
-    private var cancelledPaths: Set<String> = []
+    // Old manifests have no proof that a same-sized path still belongs to us.
+    // Preserve their redacted rows for recovery without exposing a file action.
+    private var verifiedCount = 0
+    private var records: [Record] = [] {
+        didSet { verifiedCount = records.lazy.filter { $0.fileID != nil }.count }
+    }
+    private var cancelledPaths: [String: GPTDownloadCapture] = [:]
     private var activeDownloads: [String: ActiveDownload] = [:]
     private var hasUnviewedCompletedDownloads = false
     private var lastProgressNotification = Date.distantPast
@@ -98,14 +106,23 @@ final class GPTDownloadStore {
         loadRecords()
     }
 
+    private var hasDownloadsDirectory: Bool {
+        let attributes = try? fileManager.attributesOfItem(atPath: downloadsDirectory.path)
+        return (attributes?[.type] as? FileAttributeType) == .typeDirectory
+    }
+
+    private func localURL(for record: Record) -> URL? {
+        let name = record.relativePath
+        guard name == record.fileName, !name.isEmpty, name != ".", name != "..",
+              !name.contains("/"), !name.contains("\0") else { return nil }
+        return downloadsDirectory.appendingPathComponent(name, isDirectory: false)
+    }
+
     func completedFile(for item: GPTDownloadItem) -> URL? {
-        guard item.state == .completed, let url = item.fileURL, url.isFileURL,
-              let record = records.first(where: { $0.id == item.id }),
-              record.relativePath == url.lastPathComponent,
-              url == downloadsDirectory.appendingPathComponent(record.relativePath),
-              (try? downloadsDirectory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-              values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
+        guard item.state == .completed, let fileID = item.fileID, hasDownloadsDirectory,
+              let record = records.first(where: { $0.id == item.id }), record.fileID == fileID,
+              let url = localURL(for: record), url == item.fileURL,
+              GPTDownloadFileID.current(at: url) == fileID else { return nil }
         return url
     }
 
@@ -115,6 +132,7 @@ final class GPTDownloadStore {
                 id: download.id,
                 fileName: download.fileName,
                 fileURL: nil,
+                fileID: nil,
                 mimeType: download.mimeType,
                 addedAt: download.addedAt,
                 downloadedBytes: download.downloadedBytes,
@@ -122,13 +140,15 @@ final class GPTDownloadStore {
                 state: .downloading
             )
         }
+        let available = hasDownloadsDirectory
         let completedItems = records.compactMap { record -> GPTDownloadItem? in
-            let fileURL = downloadsDirectory.appendingPathComponent(record.relativePath)
-            guard fileManager.fileExists(atPath: fileURL.path) else { return nil }
+            guard available, let fileID = record.fileID, let fileURL = localURL(for: record),
+                  GPTDownloadFileID.current(at: fileURL) == fileID else { return nil }
             return GPTDownloadItem(
                 id: record.id,
                 fileName: record.fileName,
                 fileURL: fileURL,
+                fileID: fileID,
                 mimeType: record.mimeType,
                 addedAt: record.addedAt,
                 downloadedBytes: record.fileSize,
@@ -145,18 +165,24 @@ final class GPTDownloadStore {
 
     @discardableResult
     func begin(
-        localFilePath: String, filename: String?, url: String, mimeType: String?, contentLength: Int64?
+        capture: GPTDownloadCapture, filename: String?, url: String, mimeType: String?, contentLength: Int64?
     ) -> Bool {
-        guard !localFilePath.isEmpty, !cancelledPaths.contains(localFilePath) else { return false }
-        if activeDownloads[localFilePath] != nil { return true }
+        let localFilePath = capture.localFilePath
+        let temporaryURL = URL(fileURLWithPath: localFilePath, isDirectory: false)
+        guard cancelledPaths[localFilePath] == nil, hasDownloadsDirectory,
+              capture.identity(at: temporaryURL) == capture.original else { return false }
+        if let active = activeDownloads[localFilePath] {
+            return active.capture.identity(at: temporaryURL) == capture.original
+        }
 
         let fileName = uniqueFileName(
             suggestedName: filename,
-            sourceURL: URL(string: url),
+            sourceURL: url,
             mimeType: mimeType
         )
         activeDownloads[localFilePath] = ActiveDownload(
             id: UUID(),
+            capture: capture,
             fileName: fileName,
             mimeType: mimeType,
             addedAt: Date(),
@@ -183,33 +209,50 @@ final class GPTDownloadStore {
     func complete(localFilePath: String, succeeded: Bool) {
         // If cancellation lost the race with Gecko's final write, only the successful
         // handoff belongs to us. Gecko cleans up failures itself.
-        if cancelledPaths.remove(localFilePath) != nil {
-            if succeeded { try? fileManager.removeItem(at: URL(fileURLWithPath: localFilePath)) }
+        let temporaryURL = URL(fileURLWithPath: localFilePath, isDirectory: false)
+        if let cancelled = cancelledPaths.removeValue(forKey: localFilePath) {
+            if succeeded, let file = cancelled.identity(at: temporaryURL) {
+                _ = file.unlinkFile(at: temporaryURL)
+            }
             return
         }
         // A late or duplicate completion does not grant ownership of a path.
         guard let active = activeDownloads.removeValue(forKey: localFilePath) else { return }
-        let temporaryURL = URL(fileURLWithPath: localFilePath)
+        guard succeeded, let capture = active.capture.identity(at: temporaryURL) else {
+            // Gecko removes its own temporary file after a failed transfer.
+            notifyChange()
+            return
+        }
+        guard hasDownloadsDirectory else {
+            _ = capture.unlinkFile(at: temporaryURL)
+            notifyChange()
+            return
+        }
         // Another download or Files may have claimed this name during the transfer.
         let name = uniqueFileName(suggestedName: active.fileName, sourceURL: nil, mimeType: nil)
-        let destination = downloadsDirectory.appendingPathComponent(name)
-        guard succeeded, importFile(from: temporaryURL, to: destination) else {
-            // Gecko removes its own temporary file after a failed transfer.
-            if succeeded { try? fileManager.removeItem(at: temporaryURL) }
+        let destination = downloadsDirectory.appendingPathComponent(name, isDirectory: false)
+        // Both paths are in this app's data container. Do not retry a failed
+        // move by copying whichever file now happens to be at the source.
+        guard active.capture.identity(at: temporaryURL) == capture,
+              (try? fileManager.moveItem(at: temporaryURL, to: destination)) != nil,
+              let fileID = active.capture.identity(at: destination), fileID == capture else {
+            _ = capture.unlinkFile(at: temporaryURL)
             notifyChange()
             return
         }
 
-        let fileSize = ((try? fileManager.attributesOfItem(atPath: destination.path)[.size])
-            as? NSNumber)?.int64Value ?? active.downloadedBytes
+        // A removed file may still have a manifest row. Retire it before reusing
+        // the name so a stale swipe can never act on this new transfer.
+        records.removeAll { $0.relativePath == name }
         records.insert(
             Record(
                 id: active.id,
                 fileName: name,
-                relativePath: destination.lastPathComponent,
+                relativePath: name,
+                fileID: fileID,
                 sourceURL: "", // Keep the legacy schema without persisting signed URLs.
                 mimeType: active.mimeType,
-                fileSize: fileSize,
+                fileSize: fileID.size,
                 addedAt: active.addedAt
             ),
             at: 0
@@ -241,27 +284,26 @@ final class GPTDownloadStore {
         if item.state == .downloading {
             guard let active = activeDownloads.first(where: { $0.value.id == id }) else { return }
             activeDownloads.removeValue(forKey: active.key)
-            cancelledPaths.insert(active.key) // next progress reply cancels the channel
+            cancelledPaths[active.key] = active.value.capture // next progress reply cancels the channel
             notifyChange()
             return
         }
 
-        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
-        let record = records.remove(at: index)
-        if records.isEmpty { hasUnviewedCompletedDownloads = false }
-        let fileURL = downloadsDirectory.appendingPathComponent(record.relativePath)
-        try? fileManager.removeItem(at: fileURL)
-        saveRecords()
-        notifyChange()
+        removeCompleted(ids: [id])
     }
 
-    func removeAllCompleted() {
-        for record in records {
-            let fileURL = downloadsDirectory.appendingPathComponent(record.relativePath)
-            try? fileManager.removeItem(at: fileURL)
+    func removeCompleted(ids: Set<UUID>) {
+        guard !ids.isEmpty, hasDownloadsDirectory else { return }
+        let previousCount = records.count
+        records = records.filter { record in
+            guard ids.contains(record.id), let url = localURL(for: record),
+                  let fileID = record.fileID else { return true }
+            if fileID.unlinkFile(at: url) { return false }
+            // Drop obsolete references, but retain a matching file if unlink failed.
+            return GPTDownloadFileID.current(at: url) == fileID
         }
-        records.removeAll()
-        hasUnviewedCompletedDownloads = false
+        guard records.count != previousCount else { return }
+        if verifiedCount == 0 { hasUnviewedCompletedDownloads = false }
         saveRecords()
         notifyChange()
     }
@@ -272,12 +314,22 @@ final class GPTDownloadStore {
             records = []
             return
         }
-        records = decoded.filter { record in
-            fileManager.fileExists(
-                atPath: downloadsDirectory.appendingPathComponent(record.relativePath).path
-            )
+        guard hasDownloadsDirectory else { return }
+        var seenNames = Set<String>()
+        var seenIDs = Set<UUID>()
+        records = decoded.compactMap { record in
+            guard let url = localURL(for: record), let fileID = GPTDownloadFileID.current(at: url),
+                  record.fileSize == fileID.size, record.fileID == nil || record.fileID == fileID,
+                  !seenNames.contains(record.relativePath), !seenIDs.contains(record.id) else { return nil }
+            seenNames.insert(record.relativePath)
+            seenIDs.insert(record.id)
+            var redacted = record
+            redacted.sourceURL = ""
+            return redacted
         }
-        if records.count != decoded.count { saveRecords() }
+        if records.count != decoded.count || decoded.contains(where: { !$0.sourceURL.isEmpty }) {
+            saveRecords()
+        }
     }
 
     private func saveRecords() {
@@ -285,32 +337,20 @@ final class GPTDownloadStore {
         try? data.write(to: manifestURL, options: .atomic)
     }
 
-    private func importFile(from sourceURL: URL, to destinationURL: URL) -> Bool {
-        guard fileManager.fileExists(atPath: sourceURL.path) else { return false }
-        do {
-            do {
-                try fileManager.moveItem(at: sourceURL, to: destinationURL)
-            } catch {
-                try fileManager.copyItem(at: sourceURL, to: destinationURL)
-                try? fileManager.removeItem(at: sourceURL)
-            }
-            return true
-        } catch {
-            // Both move and copy can fail because the destination already exists.
-            // Never unlink an existing file that this import does not own.
-            return false
-        }
-    }
-
     private func uniqueFileName(
         suggestedName: String?,
-        sourceURL: URL?,
+        sourceURL: String?,
         mimeType: String?
     ) -> String {
-        let candidate = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = sourceURL?.lastPathComponent
-        var name = sanitizedFileName(candidate?.isEmpty == false ? candidate! : fallback)
-        if name.isEmpty { name = "Download" }
+        var name = sanitizedFileName(suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines))
+        // Never parse a potentially large data/blob payload as a file name.
+        if name.isEmpty, let sourceURL {
+            let prefix = sourceURL.prefix(8).lowercased()
+            if prefix.hasPrefix("https://") || prefix.hasPrefix("http://") {
+                name = sanitizedFileName(URL(string: sourceURL)?.lastPathComponent)
+            }
+        }
+        if name.isEmpty || name == "." || name == ".." { name = "Download" }
         if (name as NSString).pathExtension.isEmpty, let extensionName = fileExtension(for: mimeType) {
             name += ".\(extensionName)"
         }
@@ -348,6 +388,8 @@ final class GPTDownloadStore {
         case "application/pdf": return "pdf"
         case "application/zip": return "zip"
         case "text/plain": return "txt"
+        case "text/markdown", "text/x-markdown": return "md"
+        case "text/html": return "html"
         default: return nil
         }
     }

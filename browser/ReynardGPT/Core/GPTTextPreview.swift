@@ -5,6 +5,80 @@ import Darwin
 import Glibc
 #endif
 
+// A completed path can be reused between the table selection and a queued read.
+// Match the actual descriptor, not only the name in the downloads manifest.
+struct GPTDownloadFileID: Equatable, Codable {
+    let inode: UInt64
+    let size: Int64
+    private let modifiedSeconds: Int64
+    private let modifiedNanos: Int64
+
+    init?(_ info: stat) {
+        guard (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), info.st_size >= 0 else { return nil }
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        #if canImport(Darwin)
+        let modified = info.st_mtimespec
+        #else
+        let modified = info.st_mtim
+        #endif
+        modifiedSeconds = Int64(modified.tv_sec)
+        modifiedNanos = Int64(modified.tv_nsec)
+    }
+
+    static func current(at url: URL) -> Self? {
+        var info = stat()
+        guard url.isFileURL, lstat(url.path, &info) == 0 else { return nil }
+        return Self(info)
+    }
+
+    // Never fall back to recursive directory deletion if a file was replaced.
+    func unlinkFile(at url: URL) -> Bool {
+        let dir = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { return false }
+        defer { close(dir) }
+        var info = stat()
+        guard fstatat(dir, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              Self(info) == self else { return false }
+        return unlinkat(dir, url.lastPathComponent, 0) == 0
+    }
+}
+
+// Pin the file Gecko created before the user sees the confirmation. The open
+// descriptor prevents an unlinked inode being recycled during a delayed reply.
+// A transfer may change size and mtime only after approval.
+final class GPTDownloadCapture {
+    let localFilePath: String
+    let original: GPTDownloadFileID
+    private let descriptor: Int32
+
+    init?(localFilePath: String) {
+        guard localFilePath.hasPrefix("/"), !localFilePath.contains("\0") else { return nil }
+        let fd = open(localFilePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_nlink == 1, let original = GPTDownloadFileID(info) else {
+            close(fd)
+            return nil
+        }
+        descriptor = fd
+        self.localFilePath = localFilePath
+        self.original = original
+    }
+
+    deinit { close(descriptor) }
+
+    func identity(at url: URL) -> GPTDownloadFileID? {
+        var pinned = stat()
+        var named = stat()
+        guard url.isFileURL, fstat(descriptor, &pinned) == 0, lstat(url.path, &named) == 0,
+              pinned.st_nlink == 1, named.st_nlink == 1, pinned.st_dev == named.st_dev,
+              pinned.st_ino == named.st_ino, let current = GPTDownloadFileID(pinned),
+              current == GPTDownloadFileID(named) else { return nil }
+        return current
+    }
+}
+
 struct GPTTextPreview {
     static let limit = 64 * 1024
     private static let extensions: Set<String> = [
@@ -36,7 +110,7 @@ struct GPTTextPreview {
     }
 
     // Only called with a manifest-validated direct child of Documents/Downloads.
-    static func read(_ url: URL) throws -> GPTTextPreview {
+    static func read(_ url: URL, matching expected: GPTDownloadFileID? = nil) throws -> GPTTextPreview {
         let invalid = CocoaError(.fileReadCorruptFile)
         guard supports(url) else { throw invalid }
         let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -46,10 +120,9 @@ struct GPTTextPreview {
         guard fd >= 0 else { throw invalid }
         defer { close(fd) }
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else { throw invalid }
-        // off_t can import as Int on Linux and Int64 on Darwin.
-        let size = Int64(info.st_size)
-        guard size >= 0 else { throw invalid }
+        guard fstat(fd, &info) == 0, let opened = GPTDownloadFileID(info),
+              expected == nil || expected == opened else { throw invalid }
+        let size = opened.size
         let count = Int(min(size, Int64(limit)))
         // FileHandle.read(upToCount:) requires iOS 13.4. Read this descriptor only,
         // tolerating short reads and interrupted syscalls without increasing the budget.
@@ -66,7 +139,8 @@ struct GPTTextPreview {
                 }
             }
         }
-        guard !bytes.contains(0) else { throw invalid }
+        guard !bytes.contains(0), fstat(fd, &info) == 0,
+              GPTDownloadFileID(info) == opened else { throw invalid }
         let truncated = size > Int64(limit)
         if let text = String(data: bytes, encoding: .utf8) {
             return GPTTextPreview(text: text, truncated: truncated, url: url)
