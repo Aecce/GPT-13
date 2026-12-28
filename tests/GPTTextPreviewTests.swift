@@ -49,7 +49,30 @@ enum GPTTextPreviewTests {
         try testHTML(in: dir)
         try testLayoutPressure(in: dir)
         testCompactNotices()
+        testOfflinePreviewReport()
         print("GPTTextPreview tests passed")
+    }
+
+    private static func testOfflinePreviewReport() {
+        let report = GPTPreviewSelfTest.run()
+        let ids = report.checks.map { String($0.name.prefix(2)) }
+        precondition(ids == ["U1", "T5", "M1", "H1", "H2", "H3", "M5", "M6"])
+        for item in report.checks {
+            precondition(item.passed, item.name)
+            precondition(item.milliseconds.isFinite && item.milliseconds >= 0)
+            precondition(report.summary.contains("通过 · " + item.name))
+        }
+        precondition(report.totalMilliseconds.isFinite && report.totalMilliseconds >= 0)
+        precondition(report.summary.hasPrefix("通过 8/8 · 失败 0"))
+
+        // A failure stays visible alongside later successes. Never synthesize a device result.
+        let mixed = GPTPreviewSelfTest(checks: [
+            .init(name: "示例甲", passed: false, milliseconds: 1),
+            .init(name: "示例乙", passed: true, milliseconds: 2)
+        ], totalMilliseconds: 3)
+        precondition(mixed.summary.hasPrefix("通过 1/2 · 失败 1"))
+        precondition(mixed.summary.contains("失败 · 示例甲") && mixed.summary.contains("通过 · 示例乙"))
+        print("Offline preview core and report formatting passed (host only)")
     }
 
     private static func testCompactNotices() {
