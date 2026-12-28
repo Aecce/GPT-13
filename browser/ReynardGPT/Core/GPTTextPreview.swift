@@ -222,6 +222,17 @@ struct GPTPreviewSelfTest {
     }
 
     static func run() -> Self {
+        evaluate(parseHTML: GPTHTMLPreview.init)
+    }
+
+    #if os(macOS) || os(Linux)
+    // Only the host suite can substitute a parser. Inputs stay fixed in evaluate.
+    static func run(parseHTML: (String) -> GPTHTMLPreview) -> Self {
+        evaluate(parseHTML: parseHTML)
+    }
+    #endif
+
+    private static func evaluate(parseHTML: (String) -> GPTHTMLPreview) -> Self {
         let start = DispatchTime.now()
         var checks: [Check] = []
         func elapsed(_ since: DispatchTime) -> Double {
@@ -262,21 +273,22 @@ struct GPTPreviewSelfTest {
         check("H1 静态 HTML 与实体") {
             let source = "<h1>报告 &amp; &#x1F33F;</h1><p>青 <strong>柠</strong> 和 <code>&lt;tag&gt;</code><br>第二行</p>"
             let expected = "报告 & 🌿\n青 柠 和 <tag>\n第二行\n"
-            guard case .reading(let runs) = GPTHTMLPreview(source) else { return false }
+            guard case .reading(let runs) = parseHTML(source) else { return false }
             return GPTPreviewLayout(text: source, readingRuns: runs).canRead
                 && runs.map(\.text).joined() == expected
+                && runs.contains { $0.style == .heading(1) && $0.text == "报告 & 🌿" }
                 && runs.contains { $0.style == .inlineCode && $0.text.trimmingCharacters(in: .whitespaces) == "<tag>" }
         }
         check("H2 残缺 HTML 仅源码") {
             let source = "<p>visible prefix</p><p>open"
-            guard case .unsupported = GPTHTMLPreview(source) else { return false }
+            guard case .unsupported = parseHTML(source) else { return false }
             let layout = GPTPreviewLayout(text: source, readingRuns: nil)
             return !layout.canRead && layout.pages.joined(separator: "") == source
         }
         check("H3 展开超限仅源码") {
             let paragraph = "<p>" + String(repeating: "x", count: 25) + "</p>"
             let source = String(repeating: paragraph, count: 256)
-            guard case .reading(let runs) = GPTHTMLPreview(source) else { return false }
+            guard case .reading(let runs) = parseHTML(source) else { return false }
             let layout = GPTPreviewLayout(text: source, readingRuns: runs)
             return !layout.canRead && layout.pages.count == 1 && layout.pages[0] == source
         }
