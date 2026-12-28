@@ -138,3 +138,15 @@ tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256
 - 独立 Linux Pango 模型中，65,537 排版行的全换行文本拆成单页最高 512 行；字号改变可产生更多实际行。紧凑横屏标签高度从 106 px 降至 53 px，末页原始 LF 保留且显示空白提示。以上是合成排版与主机测试，不是 Touch7 内存、帧率或 VoiceOver 实测。
 
 此前 [同机完整 App 链接 CI](https://github.com/Aecce/GPT-13/actions/runs/52100776581/job/161100993086) 前置检查成功，但 GitHub 托管 Mac 等待 15 分 01 秒后未获分配，未运行编译或生成日志。旧一次性请求未重跑。完整 Gecko 设备引擎链接已由先前作业证实，但完整 App 链接、运行时资源、真机安装、实际远控以及发布阻断项仍未通过。下一阶段应优先获得正常受支持的 Mac 构建资源；不将上述结果称为可发布应用。
+
+## 预览自测的主机验证
+
+2026-12-28，以下三个公开作业均检出了 [`c99db1f`](https://github.com/Aecce/GPT-13/commit/c99db1f6742ad815e096ffdd1dd34cbed16de02b)，结果均为 `success`。该提交加入了[原生预览离线自测](Testing-and-Release.md#原生预览离线自测)。
+
+| 作业 | 已验证范围 |
+| --- | --- |
+| [Linux Swift 主机测试](https://github.com/Aecce/GPT-13/actions/runs/52225754207/job/161501867666) | Swift 6.4.3 编译并运行主机测试。预览核心及报告格式检查通过，日志包含 `Offline preview core and report formatting passed (host only)`。 |
+| [离线验收](https://github.com/Aecce/GPT-13/actions/runs/52225754117/job/161501867462) | 最后的 LLVM 校验测试组通过 35/35，用时 4.060 秒。这个数字只计该组测试，App 内的预览自测有 8 项。 |
+| [Mac 主机与 Apple SDK 检查](https://github.com/Aecce/GPT-13/actions/runs/52225754233/job/161501867688) | Xcode 16.4（16F6）、Apple Swift 6.1.2、iPhoneOS SDK 18.5。主机自测和 XcodeGen 2.49.1 工程检查通过。Swift 5 语言模式下，预览、应用、Helper 及 UI 测试源码通过 arm64 iOS 15.0 和 13.0 类型检查。 |
+
+这三次作业未链接完整 App，也未在 iPod touch 7 上运行。真机入口、计时、内存占用、滚动、复制和 VoiceOver 仍待实测。后续增加的 H1 标题级别断言和故意失败后继续执行的回归测试，需要以包含这些改动的提交单独验证。
