@@ -29,7 +29,7 @@ final class GPTSettingsViewController: UITableViewController {
         )
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         section == 0 ? 2 : 1
@@ -39,13 +39,21 @@ final class GPTSettingsViewController: UITableViewController {
         _ tableView: UITableView,
         titleForHeaderInSection section: Int
     ) -> String? {
-        section == 0 ? "Runtime" : "Website Data"
+        if section == 2 { return "本地预览" }
+        return section == 0 ? "Runtime" : "Website Data"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.selectionStyle = .none
-        if indexPath.section == 0, indexPath.row == 0 {
+        if indexPath.section == 2 {
+            cell.textLabel?.text = "运行离线预览自测"
+            cell.textLabel?.numberOfLines = 0
+            cell.detailTextLabel?.text = "只使用内置样本，不读取你的文件"
+            cell.accessibilityIdentifier = "preview.selftest.run"
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+        } else if indexPath.section == 0, indexPath.row == 0 {
             cell.textLabel?.text = "Gecko"
             cell.detailTextLabel?.text = GeckoRuntime.version
         } else if indexPath.section == 0 {
@@ -63,6 +71,11 @@ final class GPTSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 2 {
+            guard let navigation = navigationController, navigation.topViewController === self else { return }
+            navigation.pushViewController(GPTPreviewSelfTestViewController(), animated: true)
+            return
+        }
         guard indexPath.section == 1 else { return }
 
         let alert = UIAlertController(

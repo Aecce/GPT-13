@@ -256,3 +256,68 @@ final class GPTTextViewController: UIViewController {
         status.text = nil
     }
 }
+
+// MARK: - Offline preview report
+
+@MainActor
+final class GPTPreviewSelfTestViewController: UIViewController {
+    private static var running = false
+    private let report = UITextView()
+
+    override func loadView() {
+        report.backgroundColor = .systemBackground
+        report.textColor = .label
+        report.font = .preferredFont(forTextStyle: .body)
+        report.adjustsFontForContentSizeCategory = true
+        report.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 20, right: 12)
+        report.isEditable = false
+        report.isSelectable = true
+        report.dataDetectorTypes = []
+        report.accessibilityIdentifier = "preview.selftest.report"
+        view = report
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "预览核心自测"
+        guard !Self.running else {
+            report.text = "上一次自测还在运行，请稍后返回设置重试。"
+            return
+        }
+        Self.running = true
+        report.text = "正在检查内置样本…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let summary = GPTPreviewSelfTest.run().summary
+            DispatchQueue.main.async { [weak self] in
+                GPTPreviewSelfTestViewController.running = false
+                // Only this instance owns the report, including during a cancelled back swipe.
+                guard let self else { return }
+                self.report.text = """
+                \(summary)
+
+                \(self.deviceState)
+                计时含样本构造、解析、分页及核对。未测文件读取、界面绘制和内存占用。
+                """
+                self.report.setContentOffset(CGPoint(x: 0, y: -self.report.adjustedContentInset.top), animated: false)
+            }
+        }
+    }
+
+    private var deviceState: String {
+        let device = UIDevice.current
+        let process = ProcessInfo.processInfo
+        let heat: String
+        switch process.thermalState {
+        case .nominal: heat = "正常"
+        case .fair: heat = "略高"
+        case .serious: heat = "较高"
+        case .critical: heat = "严重"
+        @unknown default: heat = "未知"
+        }
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .medium)
+        return """
+        \(time) · \(device.model) · \(device.systemName) \(device.systemVersion)
+        低电量模式\(process.isLowPowerModeEnabled ? "开" : "关") · 热状态\(heat)
+        """
+    }
+}
