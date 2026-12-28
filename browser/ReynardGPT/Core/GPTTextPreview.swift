@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -194,5 +195,107 @@ struct GPTPreviewSession {
         request = nil
         content = nil
         showsReading = false
+    }
+}
+
+// MARK: - On-demand, in-memory preview diagnostics
+
+// This is the same entry point in Settings and the host suite. No file or URL inputs.
+struct GPTPreviewSelfTest {
+    struct Check {
+        let name: String
+        let passed: Bool
+        let milliseconds: Double
+    }
+
+    let checks: [Check]
+    let totalMilliseconds: Double
+
+    var summary: String {
+        let passed = checks.filter { $0.passed }.count
+        func time(_ value: Double) -> String { String(format: "%.2f ms", value) }
+        let heading = "通过 \(passed)/\(checks.count) · 失败 \(checks.count - passed)\n合计 \(time(totalMilliseconds))"
+        let rows = checks.map {
+            "\($0.passed ? "通过" : "失败") · \($0.name)\n\(time($0.milliseconds))"
+        }
+        return ([heading] + rows).joined(separator: "\n\n")
+    }
+
+    static func run() -> Self {
+        let start = DispatchTime.now()
+        var checks: [Check] = []
+        func elapsed(_ since: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - since.uptimeNanoseconds) / 1_000_000
+        }
+        func check(_ name: String, _ verify: () -> Bool) {
+            let before = DispatchTime.now()
+            let passed = verify()
+            checks.append(Check(name: name, passed: passed, milliseconds: elapsed(before)))
+        }
+
+        // Fixed Touch7 matrix samples. A failed check must not trap or skip later checks.
+        check("U1 组合字符跨页") {
+            let first = String(repeating: "字", count: 12_287) + "e\u{301}"
+            let last = "👩🏾‍💻"
+            let pages = GPTPreviewLayout(text: first + last, readingRuns: nil).pages
+            return pages.count == 2 && pages[0].utf8.elementsEqual(first.utf8)
+                && pages[1].utf8.elementsEqual(last.utf8)
+        }
+        check("T5 空白尾页") {
+            let source = String(repeating: "a\n", count: 512)
+            let runs = GPTMarkdownPreview(source)?.runs
+            let layout = GPTPreviewLayout(text: source, readingRuns: runs)
+            guard runs == nil, layout.pages.count == 2, layout.pages[1] == "\n" else { return false }
+            let notice = layout.notice(page: 1, kind: "Markdown · 仅源码", sourceOnly: true, truncated: false)
+            return notice.visible == "2/2 页 · 仅空白" && notice.spoken.contains("本页仅含空白字符")
+                && layout.pages.joined(separator: "").utf8.elementsEqual(source.utf8)
+        }
+        check("M1 Markdown 样式") {
+            let source = "# 标题🌿\r\n- [x] 完成\n- [ ] 待办\n> 引用\n**加粗**与`值`\n```swift\n**原样**\n```"
+            let expected = "标题🌿\n☑ 完成\n☐ 待办\n│ 引用\n加粗与值\n**原样**\n"
+            guard let runs = GPTMarkdownPreview(source)?.runs else { return false }
+            return GPTPreviewLayout(text: source, readingRuns: runs).canRead
+                && runs.map(\.text).joined() == expected
+                && runs.contains { $0.style == .strong && $0.text == "加粗" }
+                && runs.contains { $0.style == .code && $0.text == "**原样**\n" }
+        }
+        check("H1 静态 HTML 与实体") {
+            let source = "<h1>报告 &amp; &#x1F33F;</h1><p>青 <strong>柠</strong> 和 <code>&lt;tag&gt;</code><br>第二行</p>"
+            let expected = "报告 & 🌿\n青 柠 和 <tag>\n第二行\n"
+            guard case .reading(let runs) = GPTHTMLPreview(source) else { return false }
+            return GPTPreviewLayout(text: source, readingRuns: runs).canRead
+                && runs.map(\.text).joined() == expected
+                && runs.contains { $0.style == .inlineCode && $0.text.trimmingCharacters(in: .whitespaces) == "<tag>" }
+        }
+        check("H2 残缺 HTML 仅源码") {
+            let source = "<p>visible prefix</p><p>open"
+            guard case .unsupported = GPTHTMLPreview(source) else { return false }
+            let layout = GPTPreviewLayout(text: source, readingRuns: nil)
+            return !layout.canRead && layout.pages.joined(separator: "") == source
+        }
+        check("H3 展开超限仅源码") {
+            let paragraph = "<p>" + String(repeating: "x", count: 25) + "</p>"
+            let source = String(repeating: paragraph, count: 256)
+            guard case .reading(let runs) = GPTHTMLPreview(source) else { return false }
+            let layout = GPTPreviewLayout(text: source, readingRuns: runs)
+            return !layout.canRead && layout.pages.count == 1 && layout.pages[0] == source
+        }
+        func boundary() -> String {
+            String(repeating: String(repeating: "字", count: 341) + "\n", count: 32)
+        }
+        check("M5 32 KiB 可阅读") {
+            let source = boundary()
+            guard source.utf8.count == 32_768, let runs = GPTMarkdownPreview(source)?.runs else { return false }
+            return GPTPreviewLayout(text: source, readingRuns: runs).canRead
+                && runs.map(\.text).joined().utf8.elementsEqual(source.utf8)
+        }
+        check("M6 多 1 字节仅源码") {
+            let source = boundary() + "x"
+            let runs = GPTMarkdownPreview(source)?.runs
+            let layout = GPTPreviewLayout(text: source, readingRuns: runs)
+            return source.utf8.count == 32_769 && runs == nil && !layout.canRead
+                && layout.pages.count == 1 && layout.pages[0].utf8.elementsEqual(source.utf8)
+        }
+        return Self(checks: checks, totalMilliseconds: elapsed(start))
     }
 }
