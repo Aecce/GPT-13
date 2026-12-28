@@ -50,6 +50,7 @@ enum GPTTextPreviewTests {
         try testLayoutPressure(in: dir)
         testCompactNotices()
         testOfflinePreviewReport()
+        testOfflinePreviewContinuation()
         print("GPTTextPreview tests passed")
     }
 
@@ -73,6 +74,32 @@ enum GPTTextPreviewTests {
         precondition(mixed.summary.hasPrefix("通过 1/2 · 失败 1"))
         precondition(mixed.summary.contains("失败 · 示例甲") && mixed.summary.contains("通过 · 示例乙"))
         print("Offline preview core and report formatting passed (host only)")
+    }
+
+    private static func testOfflinePreviewContinuation() {
+        var htmlCalls = 0
+        let report = GPTPreviewSelfTest.run(parseHTML: { source in
+            htmlCalls += 1
+            let parsed = GPTHTMLPreview(source)
+            guard htmlCalls == 1 else { return parsed }
+            // Change only the heading level. All text, entities and other styles stay intact.
+            guard case .reading(var runs) = parsed,
+                  let index = runs.firstIndex(where: { $0.style == .heading(1) && $0.text == "报告 & 🌿" }) else {
+                preconditionFailure("Missing H1 heading in the fixed preview fixture")
+            }
+            let heading = runs[index]
+            runs[index] = .init(style: .heading(2), text: heading.text)
+            return .reading(runs)
+        })
+        precondition(htmlCalls == 3, "H2 and H3 must still reach the parser after H1 fails")
+        precondition(report.checks.map { String($0.name.prefix(2)) } == ["U1", "T5", "M1", "H1", "H2", "H3", "M5", "M6"])
+        precondition(report.checks.map(\.passed) == [true, true, true, false, true, true, true, true])
+        let summary = report.summary
+        precondition(summary.hasPrefix("通过 7/8 · 失败 1") && summary.contains("失败 · H1 "))
+        for id in ["H2", "H3", "M5", "M6"] {
+            precondition(summary.contains("通过 · " + id + " "))
+        }
+        print("Controlled H1 style failure and four subsequent checks passed (host only)")
     }
 
     private static func testCompactNotices() {
