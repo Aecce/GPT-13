@@ -34,6 +34,33 @@ enum GPTTextPreviewTests {
                 precondition(result.truncated && result.text == prefix)
             }
         }
+        // Exercise UTF-8 scalar-range boundaries, not just ordinary emoji/CJK.
+        for scalar in ["\u{80}", "\u{7ff}", "\u{800}", "\u{D7FF}", "\u{E000}", "\u{10000}", "\u{10FFFF}"] {
+            let exact = String(repeating: "a", count: limit - scalar.utf8.count) + scalar
+            let complete = try read(Data(exact.utf8))
+            precondition(!complete.truncated && complete.text.utf8.elementsEqual(exact.utf8))
+            let clipped = try read(Data((exact + "x").utf8))
+            precondition(clipped.truncated && clipped.text.utf8.elementsEqual(exact.utf8))
+            for n in 1..<scalar.utf8.count {
+                let prefix = String(repeating: "a", count: limit - n)
+                let partial = try read(Data((prefix + scalar).utf8))
+                precondition(partial.truncated && partial.text.utf8.elementsEqual(prefix.utf8))
+            }
+        }
+        // Never silently trim an invalid UTF-8 sequence disguised as a split scalar.
+        let invalidSplitScalars: [([UInt8], [UInt8])] = [
+            ([0xC0], [0x80]), ([0xC1], [0xBF]), ([0xF5], [0x80, 0x80, 0x80]),
+            ([0xE0, 0x9F], [0xBF]), ([0xED, 0xA0], [0x80]),
+            ([0xF0, 0x8F], [0xBF, 0xBF]), ([0xF4, 0x90], [0x80, 0x80]),
+            ([0xF0, 0x90, 0x41], [0x80]),
+            ([0x80, 0xF0], [0x90, 0x80, 0x80])
+        ]
+        for (inside, outside) in invalidSplitScalars {
+            let bytes = Data(repeating: 65, count: limit - inside.count) + Data(inside) + Data(outside)
+            precondition(bytes.count > limit)
+            try bytes.write(to: url)
+            precondition((try? GPTTextPreview.read(url)) == nil, "Accepted malformed UTF-8 at preview boundary")
+        }
         for bad in [Data([0]), Data([0xF0]), Data([0xFF]) + Data(repeating: 65, count: limit),
                     Data(repeating: 65, count: limit - 2) + Data([0xED, 0xA0, 0x80])] {
             try bad.write(to: url)
