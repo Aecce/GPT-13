@@ -22,6 +22,8 @@ final class GPTSettingsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 60
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .done,
             target: self,
@@ -46,9 +48,13 @@ final class GPTSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.selectionStyle = .none
+        cell.textLabel?.font = .preferredFont(forTextStyle: .body)
+        cell.textLabel?.adjustsFontForContentSizeCategory = true
+        cell.textLabel?.numberOfLines = 0
+        cell.detailTextLabel?.font = .preferredFont(forTextStyle: .footnote)
+        cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
         if indexPath.section == 2 {
             cell.textLabel?.text = "运行离线预览自测"
-            cell.textLabel?.numberOfLines = 0
             cell.detailTextLabel?.text = "只使用内置样本，不读取你的文件"
             cell.accessibilityIdentifier = "preview.selftest.run"
             cell.accessoryType = .disclosureIndicator

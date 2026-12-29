@@ -18,6 +18,8 @@ final class GPTDownloadsViewController: UITableViewController {
         label.textAlignment = .center
         label.textColor = .secondaryLabel
         label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
         return label
     }()
 
@@ -33,6 +35,8 @@ final class GPTDownloadsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 60
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .done,
             target: self,
@@ -88,6 +92,12 @@ final class GPTDownloadsViewController: UITableViewController {
         cell.accessibilityIdentifier = item.state == .completed ? "downloads.completed" : "downloads.active"
         cell.textLabel?.text = item.fileName
         cell.textLabel?.lineBreakMode = .byTruncatingMiddle
+        cell.textLabel?.font = .preferredFont(forTextStyle: .body)
+        cell.textLabel?.adjustsFontForContentSizeCategory = true
+        cell.detailTextLabel?.font = .preferredFont(forTextStyle: .footnote)
+        cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
+        cell.detailTextLabel?.numberOfLines = 0
+        cell.detailTextLabel?.lineBreakMode = .byWordWrapping
         cell.imageView?.image = UIImage(systemName: iconName(for: item))
         cell.imageView?.tintColor = .label
 
@@ -100,9 +110,10 @@ final class GPTDownloadsViewController: UITableViewController {
             cell.accessoryView = spinner
             cell.selectionStyle = .none
         case .completed:
-            cell.detailTextLabel?.text = "\(byteCount(item.downloadedBytes)) · \(dateText(item.addedAt))"
             let canPreview = item.fileURL.map(GPTTextPreview.supports) ?? false
-            cell.detailTextLabel?.text?.append(canPreview ? " · 预览" : " · 分享")
+            let action = canPreview ? "预览" : "分享"
+            // Keep the action visible first on a narrow screen.
+            cell.detailTextLabel?.text = "\(action) · \(byteCount(item.downloadedBytes)) · \(dateText(item.addedAt))"
             cell.accessoryType = .disclosureIndicator
         }
         return cell
@@ -161,10 +172,31 @@ final class GPTDownloadsViewController: UITableViewController {
 
     private func reloadDownloads() {
         let summary = store.summary()
+        let previous = items
         items = summary.items
         tableView.backgroundView = items.isEmpty ? emptyLabel : nil
         navigationItem.leftBarButtonItem?.isEnabled = items.contains { $0.state == .completed }
-        tableView.reloadData()
+
+        // Progress can arrive ten times per second. Keep unaffected rows intact.
+        // Structural, state or metadata changes require a full reload.
+        let sameRows = previous.count == items.count && zip(previous, items).allSatisfy {
+            let (old, new) = $0
+            return old.id == new.id && old.state == new.state
+                && old.fileName == new.fileName && old.fileURL == new.fileURL
+                && old.fileID == new.fileID && old.mimeType == new.mimeType
+                && old.addedAt == new.addedAt && old.expectedBytes == new.expectedBytes
+        }
+        guard sameRows else {
+            tableView.reloadData()
+            return
+        }
+        let changedVisible = (tableView.indexPathsForVisibleRows ?? []).filter {
+            items.indices.contains($0.row) && previous[$0.row].downloadedBytes != items[$0.row].downloadedBytes
+        }
+        if !changedVisible.isEmpty {
+            // Allow automatic row height to be recalculated if the subtitle wraps.
+            tableView.reloadRows(at: changedVisible, with: .none)
+        }
     }
 
     @objc private func clearCompleted() {
