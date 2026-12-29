@@ -231,6 +231,23 @@ enum GPTTextPreviewTests {
         let tabs = String(repeating: "\t", count: 3 * 512)
         precondition(GPTPreviewLayout.fits(tabs) && !GPTPreviewLayout.fits(tabs + "x"))
 
+        // Static HTML preserves preformatted text. The parser and the pager
+        // must agree on the last readable row, including Windows line endings.
+        for separator in ["\n", "\r", "\r\n"] {
+            let row = "中e\u{301}🌿" + separator
+            let body = String(repeating: row, count: 511)
+            let valid = try read("<pre>\(body)</pre>", "html")
+            guard let runs = valid.readingRuns else { preconditionFailure("Lost preformatted HTML at 512 rows") }
+            precondition(checkedLayout(valid).canRead)
+            precondition(runs.map(\.text).joined().utf8.elementsEqual(body.utf8))
+
+            let over = try read("<pre>\(body)\(row)</pre>", "html")
+            guard case .overBudget? = over.html else { preconditionFailure("Missed HTML row limit") }
+            let fallback = checkedLayout(over)
+            precondition(!fallback.canRead && fallback.pages.count == 2)
+            precondition(fallback.pages[1].utf8.elementsEqual((separator + "</pre>").utf8))
+        }
+
         // Both fixtures alternate styles. HTML also uses exactly 512 tags.
         let cases = [
             ("md", String(repeating: "a`x`", count: 384), String(repeating: "ax", count: 384)),
