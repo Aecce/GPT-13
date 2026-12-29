@@ -164,8 +164,13 @@ struct GPTPreviewLayout {
         // Never style part of a document. HTML can add breaks during parsing.
         if slices.count == 1, let runs = readingRuns {
             var output = Budget()
+            var previousWasCR = false
             canRead = runs.allSatisfy { run in
-                run.text.allSatisfy { output.consume($0) }
+                // CRLF is already one Character inside a run. Count it once across styles too.
+                guard let last = run.text.utf8.last else { return true }
+                let splitCRLF = previousWasCR && run.text.utf8.first == 10
+                previousWasCR = last == 13
+                return run.text.dropFirst(splitCRLF ? 1 : 0).allSatisfy { output.consume($0) }
             }
         } else {
             canRead = false

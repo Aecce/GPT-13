@@ -42,6 +42,8 @@ enum GPTHTMLPreview {
         var tagCount = 0
         var lineBytes = 0
         var lines = 1
+        // Inline tags can split a single preformatted CRLF across emitted runs.
+        var previousWasCR = false
         var outputBytes = 0
         var pendingSpace = false
         var hasText = false
@@ -197,8 +199,6 @@ enum GPTHTMLPreview {
             guard runs.count < GPTMarkdownPreview.maxRuns else { throw Failure.budget }
             outputBytes += text.utf8.count
             guard outputBytes <= GPTMarkdownPreview.maxBytes else { throw Failure.budget }
-            // Count CRLF as one break just as the pager does. Preserve both bytes in <pre>.
-            var previousWasCR = false
             for byte in text.utf8 {
                 if byte == 10 || byte == 13 {
                     lineBytes = 0
