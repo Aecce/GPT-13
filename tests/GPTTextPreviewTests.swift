@@ -178,6 +178,7 @@ enum GPTTextPreviewTests {
         }
 
         try testSelectionRanges(read: read, checkedLayout: checkedLayout)
+        try testSplitCRLF(read: read, checkedLayout: checkedLayout)
 
         // Exercise both long single lines and large counts of short source lines.
         for (source, pages) in [("", 1), (String(repeating: "A", count: 65536), 6),
@@ -288,6 +289,43 @@ enum GPTTextPreviewTests {
             print("Host fixture \(kind): input=\(source.utf8.count) source pages=\(layout.pages.count)",
                   "file+read(s)=\(elapsed)")
         }
+    }
+
+    private static func testSplitCRLF(
+        read: (String, String) throws -> GPTTextPreview,
+        checkedLayout: (GPTTextPreview) -> GPTPreviewLayout
+    ) throws {
+        // One break left. Entities keep the source on one page while an inline tag splits CRLF.
+        let prefix = String(repeating: "x\r\n", count: 510)
+        let cases: [(String, String, GPTMarkdownPreview.Style)] = [
+            ("x", "&#10;", .code), ("中e\u{301}👩🏾‍💻", "<b>&#10;</b>", .strong)
+        ]
+        for (marker, tail, style) in cases {
+            let file = try read("<pre>\(prefix)\(marker)&#13;<code>\(tail)</code></pre>", "html")
+            guard let runs = file.readingRuns, runs.count == 2 else { preconditionFailure("Lost split CRLF") }
+            precondition(runs[0].style == .code && runs[0].text.utf8.elementsEqual((prefix + marker + "\r").utf8))
+            precondition(runs[1].style == style && runs[1].text == "\n")
+            let layout = checkedLayout(file)
+            precondition(layout.pages.count == 1 && layout.canRead)
+        }
+
+        // Check the display budget independently, even when the parser rejects the extra break.
+        for (tail, decoded) in [("字&#10;", "字\n"), ("&#13;", "\r"), ("&#10;&#10;", "\n\n")] {
+            let file = try read("<pre>\(prefix)x&#13;<code>\(tail)</code></pre>", "html")
+            guard case .overBudget? = file.html else { preconditionFailure("Missed separate breaks") }
+            let fallback = checkedLayout(file)
+            precondition(fallback.pages.count == 1 && !fallback.canRead)
+            let runs: [GPTMarkdownPreview.Run] = [
+                .init(style: .code, text: prefix + "x\r"), .init(style: .code, text: decoded)
+            ]
+            precondition(!GPTPreviewLayout(text: file.text, readingRuns: runs).canRead)
+        }
+
+        // Literal CR and LF have markup between them in source. That extra source page still wins.
+        let raw = try read("<pre>\(prefix)x\r<code>\n</code></pre>", "html")
+        precondition(raw.readingRuns?.map(\.text).joined() == prefix + "x\r\n")
+        let paged = checkedLayout(raw)
+        precondition(!paged.canRead && paged.pages.count == 2 && paged.pages[1] == "\n</code></pre>")
     }
 
     private static func testSelectionRanges(
