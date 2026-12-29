@@ -51,3 +51,22 @@ for name, payload, expect in cases:
         assert b'provenance' in result.stdout
     print('PASS', name, 'exit', result.returncode)
 print(f'{len(cases)}/{len(cases)} synthetic CLI cases passed')
+
+# Exercise all combinations of the eight diagnostic checks through the actual CLI.
+# A failing report must not be mistaken for success or hide later failed checks.
+for mask in range(1 << len(checks)):
+    failed = [check[:2] for i, check in enumerate(checks) if mask & (1 << i)]
+    report_lines = [f"通过 {len(checks)-len(failed)}/8 · 失败 {len(failed)}", "合计 8.00 ms"]
+    for check in checks:
+        report_lines.extend([("失败 · " if check[:2] in failed else "通过 · ") + check, "1.00 ms"])
+    report_lines += lines[-3:]
+    result = subprocess.run([sys.executable, '-B', str(checker)],
+                            input="\n".join(report_lines).encode(), capture_output=True)
+    assert result.returncode == (1 if failed else 0), (mask, result.returncode)
+    assert not result.stderr, (mask, result.stderr)
+    first = result.stdout.decode().splitlines()[0]
+    expected = ("Complete report; failed checks: " + ", ".join(failed) if failed
+                else "Complete report; 8/8 checks reported passing.")
+    assert first == expected, (mask, first, expected)
+    assert b'SYNTHETIC' not in result.stdout
+print(f"{1 << len(checks)}/{1 << len(checks)} complete report status combinations passed")
