@@ -164,6 +164,11 @@ final class NativeDownloadTests: XCTestCase {
         try checkDownload(ext: "md", source: "# 测试 🚀", reading: "测试 🚀")
     }
 
+    func testLongNameMarkdownDownload() throws {
+        try checkDownload(ext: "md", source: "# 长文件名 🚀", reading: "长文件名 🚀",
+                          namePrefix: "codex-generated-long-source-file-name-with-multiple-components")
+    }
+
     func testStaticHTMLDownload() throws {
         try checkDownload(ext: "html", source: "<h1>测试 &amp; 预览</h1>", reading: "测试 & 预览")
     }
@@ -210,8 +215,9 @@ final class NativeDownloadTests: XCTestCase {
         return app
     }
 
-    private func checkDownload(ext: String, source: String, reading: String) throws {
-        let name = "local-\(UUID().uuidString.prefix(8)).\(ext)"
+    private func checkDownload(ext: String, source: String, reading: String,
+                               namePrefix: String = "local") throws {
+        let name = "\(namePrefix)-\(UUID().uuidString.prefix(8)).\(ext)"
         let payload = Data(source.utf8).base64EncodedString()
         let app = try launchFixture("""
             <a style="position:fixed;inset:0" download="\(name)"
@@ -240,6 +246,10 @@ final class NativeDownloadTests: XCTestCase {
         let row = app.cells.matching(identifier: "downloads.completed")
             .containing(.staticText, identifier: name).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let action = row.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "预览 · ")).firstMatch
+        XCTAssertTrue(action.exists)
+        XCTAssertFalse(action.frame.isEmpty)
+        XCTAssertTrue(row.frame.insetBy(dx: -1, dy: -1).contains(action.frame))
         row.tap()
         let toggle = app.buttons["preview.toggleSource"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
