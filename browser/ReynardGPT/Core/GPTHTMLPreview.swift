@@ -197,13 +197,16 @@ enum GPTHTMLPreview {
             guard runs.count < GPTMarkdownPreview.maxRuns else { throw Failure.budget }
             outputBytes += text.utf8.count
             guard outputBytes <= GPTMarkdownPreview.maxBytes else { throw Failure.budget }
+            // Count CRLF as one break just as the pager does. Preserve both bytes in <pre>.
+            var previousWasCR = false
             for byte in text.utf8 {
                 if byte == 10 || byte == 13 {
                     lineBytes = 0
-                    lines += 1
+                    if !(byte == 10 && previousWasCR) { lines += 1 }
                 } else {
                     lineBytes += 1
                 }
+                previousWasCR = byte == 13
                 guard lineBytes <= GPTMarkdownPreview.maxLineBytes,
                       lines <= GPTMarkdownPreview.maxLines else { throw Failure.budget }
             }
