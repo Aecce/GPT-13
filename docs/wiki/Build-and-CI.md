@@ -149,4 +149,4 @@ tools/release/verify-reynardgpt-tipa.sh dist/ReynardGPT-TrollStore.tipa --sha256
 | [离线验收](https://github.com/Aecce/GPT-13/actions/runs/52225754117/job/161501867462) | 最后的 LLVM 校验测试组通过 35/35，用时 4.060 秒。这个数字只计该组测试，App 内的预览自测有 8 项。 |
 | [Mac 主机与 Apple SDK 检查](https://github.com/Aecce/GPT-13/actions/runs/52225754233/job/161501867688) | Xcode 16.4（16F6）、Apple Swift 6.1.2、iPhoneOS SDK 18.5。主机自测和 XcodeGen 2.49.1 工程检查通过。Swift 5 语言模式下，预览、应用、Helper 及 UI 测试源码通过 arm64 iOS 15.0 和 13.0 类型检查。 |
 
-这三次作业未链接完整 App，也未在 iPod touch 7 上运行。真机入口、计时、内存占用、滚动、复制和 VoiceOver 仍待实测。后续增加的 H1 标题级别断言和故意失败后继续执行的回归测试，需要以包含这些改动的提交单独验证。
+这三次作业未链接完整 App，也未在 iPod touch 7 上运行。真机入口、计时、内存占用、滚动、复制和 VoiceOver 仍待实测。后续提交 [105cd23](https://github.com/Aecce/GPT-13/commit/105cd2302042b117836620f4dffc3a7f863450ed) 已由 [Linux 主机检查](https://github.com/Aecce/GPT-13/actions/runs/52227998615/job/161509025167)、[Mac SDK 检查](https://github.com/Aecce/GPT-13/actions/runs/52227998584/job/161509025246) 实际验证 H1 故意失败后四项仍继续通过，[离线验收](https://github.com/Aecce/GPT-13/actions/runs/52227998542/job/161509024938) 最末 LLVM 测试组为 35/35（4.902 秒）。这些日志均记录同一提交，不能据此判定完整链接或真机通过。
